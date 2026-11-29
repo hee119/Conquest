@@ -20,6 +20,7 @@ public class StartupLoading : MonoBehaviour
     private Coroutine blinkCoroutine;
     [System.NonSerialized] private InputAction startAction;
     private bool waitingForStart;
+    private bool loadingFailed;
     private float targetProgress;
     private float displayedProgress;
     private float progressVelocity;
@@ -35,6 +36,7 @@ public class StartupLoading : MonoBehaviour
     private void OnEnable()
     {
         waitingForStart = false;
+        loadingFailed = false;
         if (transitionFade != null)
         {
             transitionFade.alpha = 0f;
@@ -86,6 +88,12 @@ public class StartupLoading : MonoBehaviour
         yield return null;
         float sceneProgress = 0f;
         float poolProgress = 0f;
+        if (PoolManager.Instance == null)
+        {
+            ShowLoadingFailure();
+            yield break;
+        }
+
         StartCoroutine(GameSceneManager.PrepareScenes(value =>
         {
             sceneProgress = value;
@@ -96,7 +104,13 @@ public class StartupLoading : MonoBehaviour
             poolProgress = value;
             ShowProgress(poolProgress * 0.9f + sceneProgress * 0.1f);
         });
-        while (!GameSceneManager.AreScenesPrepared) yield return null;
+        while (!GameSceneManager.AreScenesPrepared && !GameSceneManager.ScenePreparationFailed)
+            yield return null;
+        if (GameSceneManager.ScenePreparationFailed)
+        {
+            ShowLoadingFailure();
+            yield break;
+        }
         ShowProgress(1f);
         while (displayedProgress < 1f) yield return null;
         yield return new WaitForSecondsRealtime(completedDisplayDuration);
@@ -205,10 +219,25 @@ public class StartupLoading : MonoBehaviour
                 elapsed += Mathf.Min(Time.unscaledDeltaTime, 0.05f);
             }
             transitionFade.alpha = 1f;
-            // Present a fully black frame before activating the already loaded cutscene.
+            // Present a fully black frame before activating the next scene.
             yield return null;
         }
-        GameSceneManager.LoadSceneAsync(nextScene);
+        bool hasSeenIntro = PlayerPrefs.GetInt("Conquest.IntroCutsceneSeen", 0) != 0;
+        GameSceneManager.LoadSceneAsync(hasSeenIntro ? "Lobby" : nextScene);
+    }
+
+    private void ShowLoadingFailure()
+    {
+        loadingFailed = true;
+        if (tipCoroutine != null) StopCoroutine(tipCoroutine);
+        tipCoroutine = null;
+        string language = LocalizationManager.Instance?.currentLanguage;
+        var label = tipText != null ? tipText : progressText;
+        if (label != null)
+            label.text = language == "en" ? "Couldn't load the game. Restart to try again." :
+                language == "ja" || language == "jp" ? "読み込みに失敗しました。ゲームを再起動してください。" :
+                "게임을 불러오지 못했습니다. 게임을 다시 시작해 주세요.";
+        Debug.LogError("Startup scene preparation failed.");
     }
 
     private void ShowProgress(float value)
@@ -218,7 +247,7 @@ public class StartupLoading : MonoBehaviour
 
     private void Update()
     {
-        if (displayedProgress >= targetProgress) return;
+        if (loadingFailed || displayedProgress >= targetProgress) return;
 
         // Keep long loading frames from becoming large visible jumps.
         displayedProgress = Mathf.SmoothDamp(displayedProgress, targetProgress,

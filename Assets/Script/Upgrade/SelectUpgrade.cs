@@ -9,6 +9,7 @@ public class SelectUpgrade : MonoBehaviour
 {
     [Header("선택")]
     [SerializeField] private Button selectionButton;
+    private CanvasGroup choiceAvailabilityGroup;
     [SerializeField, Min(1f)] private float selectedScale = 1.05f;
 
     private bool selectionEnabled;
@@ -220,18 +221,8 @@ public class SelectUpgrade : MonoBehaviour
     {
         UnbindUpgradeManager();
         subscribedManager = manager;
-        subscribedManager.UpgradeRenewal += LevelIconsInit;
-        subscribedManager.UpgradeRenewal += BlinkLevelIcon;
-        SetSelectionEnabled(true);
-
-        // Renewal can run before a late binding completes. Refresh the card
-        // from its current data instead of waiting for another renewal event.
-        if (upgradeUiInfo != null && upgradeUiInfo.upgradeData != null &&
-            upgradeUiInfo.upgradeData.id > 0)
-        {
-            LevelIconsInit();
-            BlinkLevelIcon();
-        }
+        subscribedManager.UpgradeRenewal += RefreshChoiceAvailability;
+        RefreshChoiceAvailability();
     }
 
     /// <summary>UnbindUpgradeManager 동작을 처리한다.</summary>
@@ -239,8 +230,7 @@ public class SelectUpgrade : MonoBehaviour
     {
         if (subscribedManager != null)
         {
-            subscribedManager.UpgradeRenewal -= LevelIconsInit;
-            subscribedManager.UpgradeRenewal -= BlinkLevelIcon;
+            subscribedManager.UpgradeRenewal -= RefreshChoiceAvailability;
         }
         subscribedManager = null;
     }
@@ -281,8 +271,7 @@ public class SelectUpgrade : MonoBehaviour
     /// <summary>LevelIconsInit 동작을 처리한다.</summary>
     public void LevelIconsInit()
     {
-        int level =
-            upgradeUiInfo.upgradeData.upgradeLevel;
+        int level = selectionEnabled ? upgradeUiInfo.upgradeData.upgradeLevel : 0;
 
 
         for (int i = 0; i < levelIcons.Length; i++)
@@ -650,7 +639,40 @@ public class SelectUpgrade : MonoBehaviour
     // 선택 가능 여부
     // =========================================================
 
-    /// <summary>SelectionEnabled 관련 상태를 설정한다.</summary>
+    private void RefreshChoiceAvailability()
+    {
+        bool available = subscribedManager.HasUpgradeChoices &&
+            upgradeUiInfo != null && upgradeUiInfo.upgradeData != null &&
+            upgradeUiInfo.upgradeData.id > 0;
+        SetSelectionEnabled(available);
+
+        if (choiceAvailabilityGroup == null)
+            choiceAvailabilityGroup = gameObject.AddComponent<CanvasGroup>();
+
+        choiceAvailabilityGroup.alpha = available ? 1f : 0.35f;
+        choiceAvailabilityGroup.interactable = available;
+        choiceAvailabilityGroup.blocksRaycasts = available;
+
+        if (upgradeUiInfo != null)
+        {
+            if (upgradeUiInfo.upgradeImage != null)
+                upgradeUiInfo.upgradeImage.gameObject.SetActive(available);
+            if (upgradeUiInfo.upgradeNameLo != null)
+                upgradeUiInfo.upgradeNameLo.gameObject.SetActive(available);
+            if (upgradeUiInfo.upgradeDesLo != null)
+                upgradeUiInfo.upgradeDesLo.gameObject.SetActive(available);
+        }
+
+        if (blinkLevelIcon != null)
+        {
+            StopCoroutine(blinkLevelIcon);
+            blinkLevelIcon = null;
+        }
+        LevelIconsInit();
+        if (available)
+            BlinkLevelIcon();
+    }
+
     private void SetSelectionEnabled(bool value)
     {
         selectionEnabled = value;
@@ -770,7 +792,7 @@ public class SelectUpgrade : MonoBehaviour
             Vector3.zero;
 
 
-        Time.timeScale = 1f;
+        SettingsPause.SetGameplayTimeScale(1f);
 
 
         upgredesMom.SetActive(false);

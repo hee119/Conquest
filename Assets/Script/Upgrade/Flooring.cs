@@ -1,16 +1,13 @@
-using System;
 using System.Collections;
 using System.Collections.Generic;
-using Unity.VisualScripting;
 using UnityEngine;
 
 /// <summary>바닥 장판의 지속 시간과 적 감속 효과를 관리한다.</summary>
 public abstract class Flooring : MonoBehaviour
 {
-    private int id;
     
     protected UpgradeInfo upgradeInfo;
-    protected List<EnemyMove> enemies = new List<EnemyMove>();
+    private readonly HashSet<EnemyMove> enemies = new();
     protected SpriteRenderer spriteRenderer;
     protected PooledObject pooledObject;
     private Color initialColor;
@@ -21,7 +18,6 @@ public abstract class Flooring : MonoBehaviour
         upgradeInfo = GetComponent<UpgradeInfo>();
         spriteRenderer = GetComponent<SpriteRenderer>();
         pooledObject = GetComponent<PooledObject>();
-        id = upgradeInfo.id;
         initialColor = spriteRenderer.color;
     }
 
@@ -36,58 +32,25 @@ public abstract class Flooring : MonoBehaviour
     protected virtual void OnDisable()
     {
         StopAllCoroutines();
-        for (int i = enemies.Count - 1; i >= 0; i--)
-        {
-            EnemyMove enemy = enemies[i];
-
-            if (enemy == null)
-                continue;
-
-            EnemyInfo enemyInfo = enemy.GetComponent<EnemyInfo>();
-
-            if (enemyInfo == null)
-                continue;
-
-            enemy.slowCount -= 1;
-
-            if (enemy.slowCount <= 0)
-            {
-                enemy.isSlowDown = false;
-                enemy.moveSpeed =
-                    DataManager.Instance.enemyDatasDic[enemyInfo.id].speed;
-
-                enemy.MoveSpeedRenewal();
-            }
-        }
-
+        foreach (var enemy in enemies)
+            if (enemy != null)
+                enemy.RemoveSlow(this);
         enemies.Clear();
     }
-    /// <summary>대상 적에게 장판의 감속 효과를 적용한다.</summary>
+
     protected void SlowDown(GameObject target)
     {
-        EnemyMove enemyMove = target.GetComponent<EnemyMove>();
-        EnemyInfo enemyInfo = target.GetComponent<EnemyInfo>();
-        if (enemyMove == null || enemyInfo == null || enemies.Contains(enemyMove)) return;
-        enemyMove.slowCount += 1;
-        enemyMove.isSlowDown = true;
-        enemies.Add(enemyMove);
-        enemyMove.moveSpeed = DataManager.Instance.enemyDatasDic[enemyInfo.id].speed * DataManager.Instance.upgradeDatasDic[id].slow[DataManager.Instance.upgradeDatasDic[id].UpgradeLevel];
-        enemyMove.MoveSpeedRenewal();
+        if (target.TryGetComponent<EnemyMove>(out var enemy))
+        {
+            enemies.Add(enemy);
+            enemy.ApplySlow(this, upgradeInfo.Values.Slow);
+        }
     }
 
-    /// <summary>장판에서 벗어난 적의 감속 상태를 정리한다.</summary>
     protected void SlowDownClear(EnemyMove enemy)
     {
-        if (enemy == null || !enemies.Remove(enemy)) return;
-        enemy.slowCount = Mathf.Max(0, enemy.slowCount - 1);
-        EnemyInfo enemyInfo = enemy.GetComponent<EnemyInfo>();
-
-        if (enemy.slowCount <= 0)
-        {
-            enemy.isSlowDown = false;
-            enemy.moveSpeed = DataManager.Instance.enemyDatasDic[enemyInfo.id].speed;
-            enemy.MoveSpeedRenewal();
-        }
+        if (enemy != null && enemies.Remove(enemy))
+            enemy.RemoveSlow(this);
     }
 
     /// <summary>다른 콜라이더가 진입했을 때 적중 효과를 처리한다.</summary>
@@ -114,7 +77,7 @@ public abstract class Flooring : MonoBehaviour
         Vector3 startScale = transform.localScale;
         Vector3 endScale = new Vector3(0,0,0);
         float timer = 0;
-        float duration = DataManager.Instance.upgradeDatasDic[id].lifetime;
+        float duration = upgradeInfo.Values.Lifetime;
         float alpha = initialColor.a;
         Color color = spriteRenderer.color;
         

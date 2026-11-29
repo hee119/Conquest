@@ -22,17 +22,24 @@ public class ExpManager : MonoBehaviour
     readonly HashSet<ExpInfo> merging = new HashSet<ExpInfo>();     // 이미 합치기에 배정된 구슬
     readonly Dictionary<(Vector2Int, int), List<ExpInfo>> groups = new Dictionary<(Vector2Int, int), List<ExpInfo>>();
 
-    void Start()
+    void OnEnable()
     {
         origin = tilemap != null ? tilemap.CellToWorld(tilemap.cellBounds.min) : Vector3.zero;
         StartCoroutine(ScanLoop());
+    }
+
+    void OnDisable()
+    {
+        StopAllCoroutines();
+        merging.Clear();
+        groups.Clear();
     }
 
     // ───────────── 스캔 ─────────────
 
     IEnumerator ScanLoop()
     {
-        var wait = new WaitForSeconds(scanInterval);
+        var wait = new WaitForSeconds(Mathf.Max(0.05f, scanInterval));
         while (true)
         {
             yield return wait;
@@ -43,13 +50,16 @@ public class ExpManager : MonoBehaviour
     void Scan()
     {
         groups.Clear();
+        var pool = PoolManager.Instance;
+        if (pool == null || mergeCount < 2 || chunkSize <= 0f)
+            return;
 
         foreach (GameObject go in GameObject.FindGameObjectsWithTag(expTag))
         {
             ExpInfo info = go.GetComponent<ExpInfo>();
             if (info == null || merging.Contains(info)) continue;   // 진행 중인 구슬은 제외
             if (go.TryGetComponent(out Exp exp) && exp.IsAttracted) continue;
-            if (maxId >= 0 && info.id >= maxId) continue;
+            if ((maxId >= 0 && info.id >= maxId) || !pool.HasPool(info.id + 1)) continue;
 
             var key = (GetChunk(go.transform.position), info.id);
             if (!groups.TryGetValue(key, out List<ExpInfo> list))
@@ -85,6 +95,14 @@ public class ExpManager : MonoBehaviour
 
     IEnumerator MergeRoutine(List<ExpInfo> group, int id)
     {
+        var pools = new PooledObject[group.Count];
+        var versions = new uint[group.Count];
+        for (int i = 0; i < group.Count; i++)
+        {
+            pools[i] = group[i].GetComponent<PooledObject>();
+            if (pools[i] != null) versions[i] = pools[i].SpawnVersion;
+        }
+
         // 리더: 무게중심에 가장 가까운 구슬
         Vector3 center = Vector3.zero;
         foreach (ExpInfo e in group) center += e.transform.position;
@@ -101,7 +119,7 @@ public class ExpManager : MonoBehaviour
         float timer = 0f;
         while (timer < maxMergeTime)
         {
-            if (!AllValid(group, id)) { Cancel(group); yield break; }
+            if (!AllValid(group, id, pools, versions)) { Cancel(group); yield break; }
 
             Vector3 target = leader.transform.position;
             bool allArrived = true;
@@ -121,10 +139,10 @@ public class ExpManager : MonoBehaviour
             yield return null;
         }
 
-        if (!AllValid(group, id)) { Cancel(group); yield break; }
+        if (!AllValid(group, id, pools, versions)) { Cancel(group); yield break; }
 
         // 다음 등급 구슬 생성 후 기존 구슬 전부 반환
-        GameObject next = PoolManager.Instance.Spawn(id + 1, leader.transform.position);
+        GameObject next = PoolManager.Instance?.Spawn(id + 1, leader.transform.position);
         if (next == null) { Cancel(group); yield break; }
 
         foreach (ExpInfo e in group)
@@ -137,12 +155,16 @@ public class ExpManager : MonoBehaviour
     }
 
     // 도중에 플레이어가 먹어서 사라진 구슬이 있으면 경험치 중복 방지를 위해 합치기 취소
-    bool AllValid(List<ExpInfo> group, int id)
+    bool AllValid(List<ExpInfo> group, int id, PooledObject[] pools, uint[] versions)
     {
-        foreach (ExpInfo e in group)
-            if (e == null || !e.gameObject.activeInHierarchy || e.id != id ||
-                (e.TryGetComponent(out Exp exp) && exp.IsAttracted))
+        for (int i = 0; i < group.Count; i++)
+        {
+            ExpInfo orb = group[i];
+            if (orb == null || !orb.gameObject.activeInHierarchy || orb.id != id ||
+                (pools[i] != null && (!pools[i].IsSpawned || pools[i].SpawnVersion != versions[i])) ||
+                (orb.TryGetComponent(out Exp exp) && exp.IsAttracted))
                 return false;
+        }
         return true;
     }
 

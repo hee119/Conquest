@@ -61,7 +61,7 @@ public class UpgreadeSelectConfirm : MonoBehaviour
         UpgradeManager.Instance.upgrades.AddRange(UpgradeManager.Instance.renewableUpgrades);
         UpgradeManager.Instance.renewableUpgrades.Clear();
 
-        Time.timeScale = 1;
+        SettingsPause.SetGameplayTimeScale(1f);
         upgradeCombine.SetActive(false);
         upgradeCombineCollection.SetActive(false);
         mom.SetActive(false);

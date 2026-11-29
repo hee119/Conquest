@@ -29,6 +29,22 @@ public struct BasicAttackModifiers
     };
 }
 
+/// <summary>한 평타와 해당 연쇄가 이미 닿은 적을 기록한다.</summary>
+public sealed class BasicAttackHitHistory
+{
+    private readonly HashSet<(int Id, uint Version)> hits = new HashSet<(int Id, uint Version)>();
+
+    public static (int Id, uint Version) GetIdentity(EnemyCombat enemy)
+    {
+        var pooled = enemy.GetComponent<PooledObject>();
+        return (enemy.GetInstanceID(), pooled != null ? pooled.SpawnVersion : 0);
+    }
+
+    public bool Contains(EnemyCombat enemy) => hits.Contains(GetIdentity(enemy));
+    public bool TryRegister(EnemyCombat enemy) => hits.Add(GetIdentity(enemy));
+    public void Clear() => hits.Clear();
+}
+
 /// <summary>기본 공격의 연쇄 피해를 주변 적에게 적용한다.</summary>
 public static class BasicAttackChainUtility
 {
@@ -38,7 +54,7 @@ public static class BasicAttackChainUtility
         EnemyCombat primaryTarget,
         float damage,
         int chainCount,
-        float chainRange, int sourceId = 0)
+        float chainRange, int sourceId, BasicAttackHitHistory hitHistory)
     {
         if (chainCount <= 0 || chainRange <= 0f || damage <= 0)
             return;
@@ -47,14 +63,15 @@ public static class BasicAttackChainUtility
         Collider2D[] hits = Physics2D.OverlapCircleAll(origin, chainRange, enemyLayer);
         IEnumerable<EnemyCombat> targets = hits
             .Select(hit => hit != null ? hit.GetComponentInParent<EnemyCombat>() : null)
-            .Where(enemy => enemy != null && enemy != primaryTarget &&
-                            enemy.gameObject.activeInHierarchy)
+            .Where(enemy => enemy != null && enemy != primaryTarget && !enemy.isDead &&
+                            enemy.gameObject.activeInHierarchy && !hitHistory.Contains(enemy))
             .Distinct()
             .OrderBy(enemy => ((Vector2)enemy.transform.position - origin).sqrMagnitude)
             .Take(chainCount);
 
         foreach (EnemyCombat enemy in targets)
-            enemy.TakeDamage(sourceId, damage, enemy.transform.position);
+            if (hitHistory.TryRegister(enemy))
+                enemy.TakeDamage(sourceId, damage, enemy.transform.position);
     }
 }
 
@@ -65,6 +82,10 @@ public sealed class BasicAttackInstanceState : MonoBehaviour
     private float baseDamage;
     private SkillInfo skillInfo;
     private bool initialized;
+    private readonly BasicAttackHitHistory hitHistory = new BasicAttackHitHistory();
+
+    public bool TryRegisterEnemyHit(EnemyCombat enemy) =>
+        isActiveAndEnabled && hitHistory.TryRegister(enemy);
 
     /// <summary>실행에 필요한 초기 상태와 참조를 준비한다.</summary>
     private void Initialize()
@@ -82,6 +103,7 @@ public sealed class BasicAttackInstanceState : MonoBehaviour
     public void Apply(BasicAttackModifiers modifiers, float? attackDamage = null)
     {
         Initialize();
+        hitHistory.Clear();
         transform.localScale = baseScale * modifiers.rangeMultiplier;
 
         if (skillInfo != null)
@@ -96,7 +118,8 @@ public sealed class BasicAttackInstanceState : MonoBehaviour
         relay.Configure(
             skillInfo != null ? skillInfo.skillDamage : 0,
             modifiers.chainCount,
-            modifiers.chainRange);
+            modifiers.chainRange,
+            hitHistory);
     }
 
     /// <summary>비활성화될 때 이벤트와 진행 중인 동작을 정리한다.</summary>
@@ -114,27 +137,25 @@ public sealed class BasicAttackInstanceState : MonoBehaviour
 /// <summary>기본 공격 적중 시 연쇄 공격을 전달한다.</summary>
 public sealed class BasicAttackChainRelay : MonoBehaviour
 {
-    private readonly HashSet<int> triggeredTargets = new HashSet<int>();
+    private BasicAttackHitHistory hitHistory;
     private float damage;
     private int chainCount;
     private float chainRange;
 
     /// <summary>Configure 동작을 처리한다.</summary>
-    public void Configure(float hitDamage, int count, float range)
+    public void Configure(float hitDamage, int count, float range, BasicAttackHitHistory history)
     {
         damage = hitDamage;
         chainCount = Mathf.Max(0, count);
         chainRange = Mathf.Max(0f, range);
-        triggeredTargets.Clear();
+        hitHistory = history;
         enabled = chainCount > 0 && chainRange > 0f && damage > 0;
     }
 
-    /// <summary>다른 콜라이더가 진입했을 때 적중 효과를 처리한다.</summary>
-    public void HandleEnemyContact(Collider2D other)
+    /// <summary>직접 적중이 등록된 뒤 연쇄 공격을 처리한다.</summary>
+    public void HandleEnemyContact(EnemyCombat primary)
     {
-        if (!isActiveAndEnabled || other == null) return;
-        EnemyCombat primary = other.GetComponentInParent<EnemyCombat>();
-        if (primary == null || !triggeredTargets.Add(primary.GetInstanceID()))
+        if (!isActiveAndEnabled || primary == null || hitHistory == null)
             return;
 
         BasicAttackChainUtility.Apply(
@@ -143,7 +164,8 @@ public sealed class BasicAttackChainRelay : MonoBehaviour
             damage,
             chainCount,
             chainRange,
-            GetComponent<SkillInfo>()?.skillId ?? 0);
+            GetComponent<SkillInfo>()?.skillId ?? 0,
+            hitHistory);
     }
 }
 
@@ -180,6 +202,7 @@ public class UpgradeManager : MonoBehaviour
     public int statUpgradeCount;
 
     public bool isFirstUpgrade = true;
+    public bool HasUpgradeChoices { get; private set; }
 
     public event Action UpgradeRenewal;
     public event Action upgradeSelect;
@@ -831,7 +854,8 @@ public void ResetForNewRun()
 
         // 업그레이드 UI 갱신
         // 3개 이상이면 앞의 3개, 3개 미만이면 순환하며 채움 (i % Count)
-        if (eligibleUpgrades.Count > 0)
+        HasUpgradeChoices = eligibleUpgrades.Count > 0;
+        if (HasUpgradeChoices)
         {
             for (int i = 0; i < 3; i++)
             {
@@ -1250,10 +1274,12 @@ public void ResetForNewRun()
     /// <summary>Burn 동작을 처리한다.</summary>
     public void Burn(int id)
     {
-        if (upgradeCor.ContainsKey(id))
+        var game = GameManager.Instance;
+        if (game == null || !DataManager.Instance.upgradeDatasDic.TryGetValue(id, out var data))
             return;
 
-        StartSkillCoroutine(id, BurnCor(id));
+        game.burnPrefabId = id;
+        game.burnChance = Mathf.Clamp(UpgradeInfo.AtLevel(data.debuffChance, data.UpgradeLevel), 0, 100);
     }
 
     /// <summary>Poison 동작을 처리한다.</summary>
@@ -1341,10 +1367,12 @@ public void ResetForNewRun()
     /// <summary>Mold 동작을 처리한다.</summary>
     public void Mold(int id)
     {
-        if (upgradeCor.ContainsKey(id))
+        var game = GameManager.Instance;
+        if (game == null || !DataManager.Instance.upgradeDatasDic.TryGetValue(id, out var data))
             return;
 
-        StartSkillCoroutine(id, MoldCor(id));
+        game.moldPrefabId = id;
+        game.moldChance = Mathf.Clamp(UpgradeInfo.AtLevel(data.debuffChance, data.UpgradeLevel), 0, 100);
     }
 
     /// <summary>FireStorm 동작을 처리한다.</summary>
@@ -1383,23 +1411,6 @@ public void ResetForNewRun()
         Mold(id);
     }
 
-    /// <summary>BurnCor 동작을 처리한다.</summary>
-    private IEnumerator BurnCor(int id)
-    {
-        int level =
-            DataManager.Instance
-                .upgradeDatasDic[id]
-                .UpgradeLevel;
-
-        GameManager.Instance.burnPrefabId = id;
-
-        GameManager.Instance.burnChance =
-            DataManager.Instance
-                .upgradeDatasDic[id]
-                .debuffChance[level];
-
-        yield return null;
-    }
 
     /// <summary>SnailCor 동작을 처리한다.</summary>
     private IEnumerator SnailCor(int id)
@@ -1438,6 +1449,7 @@ public void ResetForNewRun()
                     .upgradeDatasDic[id]
                     .count[level];
 
+            float duration = UpgradeInfo.AtLevel(DataManager.Instance.upgradeDatasDic[id].orbitTime, level);
             orbit.RemoveStaleOrbits();
             while (orbit.orbitList.Count < count)
                 if (!orbit.AddOrbit(id)) break;
@@ -1445,7 +1457,7 @@ public void ResetForNewRun()
             BeginShurikenSpinSound(id);
             /// <summary>StartCoroutine 동작을 처리한다.</summary>
             yield return StartCoroutine(
-                orbit.RotateOrbits(id)
+                orbit.RotateOrbits(duration)
             );
             StopShurikenSpinSound(id);
 
@@ -1461,40 +1473,21 @@ public void ResetForNewRun()
     {
         while (true)
         {
-            int level =
-                DataManager.Instance
-                    .upgradeDatasDic[id]
-                    .UpgradeLevel;
+            UpgradeData data;
+            Transform target;
+            do
+            {
+                data = DataManager.Instance.upgradeDatasDic[id];
+                float range = UpgradeInfo.AtLevel(data.detectionRange, data.UpgradeLevel);
+                target = detectUpgrade.FindClosestEnemy(detectUpgrade.DetectEnemies(range));
+                if (target == null)
+                    yield return new WaitForSeconds(0.1f);
+            } while (target == null);
 
-            int count =
-                DataManager.Instance
-                    .upgradeDatasDic[id]
-                    .count[level];
-
-            float detectionRange =
-                DataManager.Instance
-                    .upgradeDatasDic[id]
-                    .detectionRange[level];
-
-            // 적이 나타날 때까지 대기
-            /// <summary>WaitUntil 동작을 처리한다.</summary>
-            yield return new WaitUntil(() =>
-                detectUpgrade.HasEnemyInRange(detectionRange)
-            );
-
-            // 적 탐색
-            List<Collider2D> enemies =
-                detectUpgrade.DetectEnemies(detectionRange);
-
-            if (enemies.Count == 0)
-                continue;
-
-            // 가장 가까운 적
-            Transform target =
-                detectUpgrade.FindClosestEnemy(enemies);
-
-            if (target == null)
-                continue;
+            int level = data.UpgradeLevel;
+            int count = UpgradeInfo.AtLevel(data.count, level);
+            var activation = new UpgradeInfo.Activation(data);
+            float coolTime = UpgradeInfo.AtLevel(data.coolTime, level);
 
             // 발사 순간의 위치 저장
             Vector3 targetPosition =
@@ -1503,8 +1496,7 @@ public void ResetForNewRun()
             // 같은 위치를 향해 count만큼 발사
             for (int i = 0; i < count; i++)
             {
-                // 발사 전에 타겟이 사라졌는지 확인
-                if (target == null)
+                if (player == null || !player.activeInHierarchy)
                     break;
 
                 GameObject missile =
@@ -1520,12 +1512,16 @@ public void ResetForNewRun()
                     missile.GetComponent<Missle>();
 
                 if (missle == null)
+                {
+                    missile.GetComponent<PooledObject>()?.DestroyObj();
                     continue;
+                }
 
+                missile.GetComponent<UpgradeInfo>()?.SetActivation(activation);
                 missle.Attack(
                     id,
                     targetPosition,
-                    target.gameObject,
+                    null,
                     false,
                     player.transform.position,
                     true
@@ -1535,34 +1531,12 @@ public void ResetForNewRun()
                 yield return new WaitForSeconds(0.1f);
             }
 
-            float coolTime =
-                DataManager.Instance
-                    .upgradeDatasDic[id]
-                    .coolTime[level];
-
             BeginUpgradeCooldown(id, coolTime);
             /// <summary>WaitForSeconds 동작을 처리한다.</summary>
             yield return new WaitForSeconds(coolTime);
         }
     }
 
-    /// <summary>MoldCor 동작을 처리한다.</summary>
-    private IEnumerator MoldCor(int id)
-    {
-        int level =
-            DataManager.Instance
-                .upgradeDatasDic[id]
-                .UpgradeLevel;
-
-        GameManager.Instance.moldPrefabId = id;
-
-        GameManager.Instance.moldChance =
-            DataManager.Instance
-                .upgradeDatasDic[id]
-                .debuffChance[level];
-
-        yield return null;
-    }
 
     // =========================================================
     // 스탯 업그레이드
@@ -1865,44 +1839,18 @@ public sealed class CollectedUpgradeIconUI : MonoBehaviour
         RemoveOldCooldownChild("CooldownFill");
 
         if (levelText == null)
-            levelText = CreateText("LevelText", 19f, TextAlignmentOptions.BottomRight,
-                /// <summary>Vector2 동작을 처리한다.</summary>
-                new Vector2(0f, 0f), new Vector2(1f, 0.38f), new Vector2(4f, 1f), new Vector2(-5f, -1f));
-        levelText.transform.SetAsLastSibling();
-    }
-
-    /// <summary>Text 항목을 생성한다.</summary>
-    private TextMeshProUGUI CreateText(
-        string objectName,
-        float fontSize,
-        TextAlignmentOptions alignment,
-        Vector2 anchorMin,
-        Vector2 anchorMax,
-        Vector2 offsetMin,
-        Vector2 offsetMax)
-    {
-        GameObject textObject = new GameObject(objectName, typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
-        textObject.transform.SetParent(transform, false);
-        RectTransform rect = (RectTransform)textObject.transform;
-        rect.anchorMin = anchorMin;
-        rect.anchorMax = anchorMax;
-        rect.offsetMin = offsetMin;
-        rect.offsetMax = offsetMax;
-
-        TextMeshProUGUI text = textObject.GetComponent<TextMeshProUGUI>();
-        text.fontSize = fontSize;
-        text.fontStyle = FontStyles.Bold;
-        text.alignment = alignment;
-        text.color = Color.white;
-        UpgradeHudRendering.ApplyTextStyle(text, UpgradeHudRendering.TextStyle.CollectedLevel);
-        text.textWrappingMode = TextWrappingModes.NoWrap;
-        text.raycastTarget = false;
-        return text;
+            levelText = transform.Find("LevelText")?.GetComponent<TextMeshProUGUI>();
     }
 
     /// <summary>표시할 대상이나 증강 정보를 연결한다.</summary>
     public void Bind(int id)
     {
+        if (id <= 0)
+        {
+            Clear();
+            return;
+        }
+
         upgradeId = id;
         displayedLevel = -1;
         RefreshVisuals();
@@ -1914,7 +1862,10 @@ public sealed class CollectedUpgradeIconUI : MonoBehaviour
         upgradeId = 0;
         displayedLevel = -1;
         if (levelText != null)
+        {
             levelText.text = string.Empty;
+            levelText.gameObject.SetActive(false);
+        }
     }
 
     /// <summary>현재 증강 상태에 맞게 시각 표시를 갱신한다.</summary>
@@ -1927,7 +1878,8 @@ public sealed class CollectedUpgradeIconUI : MonoBehaviour
         if (displayedLevel == level)
             return;
         displayedLevel = level;
-        levelText.text = $"Lv.{level}";
+        levelText.text = level > 0 ? $"Lv.{level}" : string.Empty;
+        levelText.gameObject.SetActive(level > 0);
     }
 
     /// <summary>RemoveOldCooldownChild 동작을 처리한다.</summary>

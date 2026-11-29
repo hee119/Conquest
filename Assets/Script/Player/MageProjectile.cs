@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>A pooled pixel bolt that hits the first enemy along its travel path.</summary>
@@ -16,9 +15,11 @@ public sealed class MageProjectile : MonoBehaviour
     private float chainRange;
     private bool chainTriggered;
     private bool isFlying;
-    private readonly HashSet<int> hitEnemies = new HashSet<int>();
-    private readonly HashSet<int> chainedEnemies = new HashSet<int>();
+    private readonly BasicAttackHitHistory localHits = new BasicAttackHitHistory();
+    private BasicAttackHitHistory hitHistory;
     private EnemyCombat homingTarget;
+    private (int Id, uint Version) homingIdentity;
+
     private TrailRenderer trail;
     private SkillInfo skillInfo;
     private PooledObject pooledObject;
@@ -33,7 +34,7 @@ public sealed class MageProjectile : MonoBehaviour
     public void Launch(Vector2 position, Vector2 travelDirection,
         float travelSpeed, float range, float hitDamage,
         int pierceCount = 0, int chainedTargets = 0, float chainedRange = 0f,
-        EnemyCombat target = null, IEnumerable<int> visitedTargets = null)
+        EnemyCombat target = null, BasicAttackHitHistory sharedHits = null)
     {
         transform.position = position;
         direction = travelDirection.sqrMagnitude > 0.0001f
@@ -50,12 +51,20 @@ public sealed class MageProjectile : MonoBehaviour
         chainRange = Mathf.Max(0f, chainedRange);
         chainTriggered = false;
         homingTarget = target;
-        hitEnemies.Clear();
-        chainedEnemies.Clear();
-        if (visitedTargets != null)
+        homingIdentity = target != null ? BasicAttackHitHistory.GetIdentity(target) : default;
+        if (sharedHits != null)
         {
-            foreach (int targetId in visitedTargets)
-                chainedEnemies.Add(targetId);
+            hitHistory = sharedHits;
+        }
+        else if (chainCount > 0 && chainRange > 0f)
+        {
+            // Chain projectiles can outlive this pooled instance.
+            hitHistory = new BasicAttackHitHistory();
+        }
+        else
+        {
+            localHits.Clear();
+            hitHistory = localHits;
         }
         if (skillInfo != null)
         {
@@ -73,6 +82,7 @@ public sealed class MageProjectile : MonoBehaviour
     private void OnDisable()
     {
         isFlying = false;
+        hitHistory = null;
     }
 
     public void ClearTrail()
@@ -92,7 +102,8 @@ public sealed class MageProjectile : MonoBehaviour
             return;
 
         if (homingTarget != null && homingTarget.gameObject.activeInHierarchy &&
-            !homingTarget.isDead)
+            !homingTarget.isDead && BasicAttackHitHistory.GetIdentity(homingTarget) == homingIdentity &&
+            !hitHistory.Contains(homingTarget))
         {
             Vector2 targetDirection =
                 (Vector2)homingTarget.transform.position - (Vector2)transform.position;
@@ -118,17 +129,12 @@ public sealed class MageProjectile : MonoBehaviour
     /// <summary>몬스터의 적중 판정에서 이미 맞힌 대상인지 확인한다.</summary>
     public bool TryRegisterEnemyHit(EnemyCombat enemy)
     {
-        if (!isFlying || enemy == null) return false;
-        int enemyId = enemy.GetInstanceID();
-        return !chainedEnemies.Contains(enemyId) && hitEnemies.Add(enemyId);
+        return isFlying && enemy != null && hitHistory.TryRegister(enemy);
     }
 
     /// <summary>피해 판정 후 연쇄를 생성하고 관통 횟수를 소비한다.</summary>
     public void HandleEnemyContact(EnemyCombat enemy)
     {
-        int enemyId = enemy.GetInstanceID();
-        chainedEnemies.Add(enemyId);
-
         if (!chainTriggered && chainCount > 0 && chainRange > 0f)
         {
             chainTriggered = true;
@@ -183,7 +189,7 @@ public sealed class MageProjectile : MonoBehaviour
             chainCount - 1,
             chainRange,
             nextTarget,
-            chainedEnemies);
+            hitHistory);
     }
 
     private EnemyCombat FindNearestChainTarget(Vector2 origin)
@@ -200,7 +206,7 @@ public sealed class MageProjectile : MonoBehaviour
                 : null;
             if (candidate == null || candidate.isDead ||
                 !candidate.gameObject.activeInHierarchy ||
-                chainedEnemies.Contains(candidate.GetInstanceID()))
+                hitHistory.Contains(candidate))
             {
                 continue;
             }
@@ -242,8 +248,7 @@ public sealed class MageProjectile : MonoBehaviour
         // A physics step can queue several contacts before the bolt is disabled.
         // End this flight before releasing it so those callbacks cannot release it twice.
         isFlying = false;
-        hitEnemies.Clear();
-        chainedEnemies.Clear();
+        hitHistory = null;
         homingTarget = null;
         ClearTrail();
         if (pooledObject != null)

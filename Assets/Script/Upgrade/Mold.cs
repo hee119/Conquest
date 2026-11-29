@@ -17,6 +17,10 @@ public class Mold : MonoBehaviour
     protected int id;
 
     Coroutine targetMoldCor;
+    private PooledObject pooledObject;
+    private bool burstStarted;
+    private bool detonated;
+    private UpgradeInfo.Activation poisonValues;
 
     /// <summary>필요한 컴포넌트와 초기 상태를 준비한다.</summary>
     public void Awake()
@@ -30,13 +34,17 @@ public class Mold : MonoBehaviour
         upgradeInfo =
             GetComponent<UpgradeInfo>();
 
-        id =
-            upgradeInfo.id;
+        id = upgradeInfo.id;
+        pooledObject = GetComponent<PooledObject>();
     }
 
     /// <summary>활성화될 때 필요한 이벤트와 동작을 시작한다.</summary>
     private void OnEnable()
     {
+        burstStarted = false;
+        detonated = false;
+        if (TryGetComponent<RottingSpore>(out var spore))
+            poisonValues = UpgradeInfo.Capture(spore.poisonId);
         if (animator != null)
         {
             animator.enabled = true;
@@ -94,6 +102,24 @@ public class Mold : MonoBehaviour
 
         UnityEngine.Debug.Log("Boom!");
 
+        BeginExplosion();
+    }
+
+    public void BeginExplosion()
+    {
+        if (burstStarted || detonated || !isActiveAndEnabled)
+            return;
+        burstStarted = true;
+        if (targetMoldCor != null)
+        {
+            StopCoroutine(targetMoldCor);
+            targetMoldCor = null;
+        }
+        if (animator == null)
+        {
+            Boom();
+            return;
+        }
         animator.enabled = true;
         animator.SetTrigger("Boom");
     }
@@ -101,76 +127,38 @@ public class Mold : MonoBehaviour
     /// <summary>Boom 동작을 처리한다.</summary>
     public virtual void Boom()
     {
-        SoundManager.Instance?.Play(SoundIds.MoldPop);
-        Collider2D col =
-            GetComponent<Collider2D>();
-
-        if (col == null)
+        if (detonated || !isActiveAndEnabled)
             return;
-
-        // =====================================
-        // 기본 데미지
-        // =====================================
-
-        UpgradeData upgradeData =
-            DataManager.Instance
-                .upgradeDatasDic[id];
-
-        int level =
-            upgradeData.UpgradeLevel;
-
-        float damage =
-            upgradeData.damage[level];
-
-        // =====================================
-        // Enemy 탐색
-        // =====================================
-
-        ContactFilter2D filter =
-            /// <summary>ContactFilter2D 동작을 처리한다.</summary>
-            new ContactFilter2D();
-
-        filter.SetLayerMask(
-            LayerMask.GetMask("Enemy")
-        );
-
-        filter.useTriggers = true;
-
-        Collider2D[] enemies =
-            new Collider2D[50];
-
-        int count =
-            col.Overlap(
-                filter,
-                enemies
-            );
-
-        // =====================================
-        // 범위 내 모든 Enemy에게 동일 데미지
-        // =====================================
-
-        for (int i = 0; i < count; i++)
+        detonated = true;
+        SoundManager.Instance?.Play(SoundIds.MoldPop);
+        if (TryGetComponent<Collider2D>(out var collider))
         {
-            EnemyCombat enemy =
-                enemies[i].GetComponent<EnemyCombat>();
+            var filter = new ContactFilter2D { useTriggers = true };
+            filter.SetLayerMask(LayerMask.GetMask("Enemy"));
+            var hits = new List<Collider2D>();
+            var damaged = new HashSet<EnemyCombat>();
+            collider.Overlap(filter, hits);
 
-            if (enemy == null)
-                continue;
+            TryGetComponent<RottingSpore>(out var spore);
+            foreach (var hit in hits)
+            {
+                if (hit == null) continue;
+                var enemy = hit.GetComponentInParent<EnemyCombat>();
+                if (enemy == null || enemy.isDead || enemy.IsDying || enemy.hp <= 0f || !damaged.Add(enemy))
+                    continue;
 
-            if (enemy.isDead)
-                continue;
-
-            Vector2 hitPoint =
-                enemies[i].ClosestPoint(
-                    transform.position
-                );
-
-            enemy.TakeDamage(id, damage,
-                hitPoint
-            );
+                var targetPool = enemy.GetComponent<PooledObject>();
+                uint version = targetPool != null ? targetPool.SpawnVersion : 0;
+                enemy.TakeDamage(id, upgradeInfo.Values.Damage, hit.ClosestPoint(transform.position));
+                if (spore != null && (targetPool == null || targetPool.SpawnVersion == version))
+                    spore.ApplyPoison(enemy, poisonValues);
+            }
         }
 
-        gameObject.SetActive(false);
+        if (pooledObject != null && pooledObject.IsSpawned)
+            pooledObject.DestroyObj();
+        else
+            gameObject.SetActive(false);
     }
 
     /// <summary>비활성화될 때 이벤트와 진행 중인 동작을 정리한다.</summary>

@@ -12,10 +12,21 @@ public static class GameSceneManager
     private static bool switching;
     public static bool IsPreparingScenes { get; private set; }
     public static bool AreScenesPrepared { get; private set; }
+    public static bool ScenePreparationFailed { get; private set; }
     public static bool IsLoading => switching || IsPreparingScenes || (pendingLoad != null && !pendingLoad.isDone);
     public static float TransitionFadeSeconds { get; set; } = 0.8f;
     public static event Action SceneChanging;
     public static event Action<Scene, LoadSceneMode> SceneChanged;
+
+#if UNITY_STANDALONE && !UNITY_EDITOR
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSplashScreen)]
+    private static void ApplyDesktopQuality()
+    {
+        int high = Array.IndexOf(QualitySettings.names, "High");
+        if (high >= 0 && QualitySettings.GetQualityLevel() != high)
+            QualitySettings.SetQualityLevel(high, true);
+    }
+#endif
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     private static void ResetEvents()
@@ -23,7 +34,7 @@ public static class GameSceneManager
         preparedScenes.Clear();
         pendingLoad = null;
         switching = false;
-        IsPreparingScenes = AreScenesPrepared = false;
+        IsPreparingScenes = AreScenesPrepared = ScenePreparationFailed = false;
         TransitionFadeSeconds = 0.8f;
         SceneChanging = null;
         SceneChanged = null;
@@ -42,39 +53,53 @@ public static class GameSceneManager
     public static IEnumerator PrepareScenes(Action<float> progress)
     {
         IsPreparingScenes = true;
-        string current = UnitySceneManager.GetActiveScene().path;
-        var paths = new List<string>();
-        for (int i = 0; i < UnitySceneManager.sceneCountInBuildSettings; i++)
+        AreScenesPrepared = ScenePreparationFailed = false;
+        bool completed = false;
+        try
         {
-            string path = SceneUtility.GetScenePathByBuildIndex(i);
-            if (path != current) paths.Add(path);
-        }
-        for (int i = 0; i < paths.Count; i++)
-        {
-            var scene = UnitySceneManager.GetSceneByPath(paths[i]);
-            if (!scene.isLoaded)
+            string current = UnitySceneManager.GetActiveScene().path;
+            var paths = new List<string>();
+            for (int i = 0; i < UnitySceneManager.sceneCountInBuildSettings; i++)
             {
-                pendingLoad = UnitySceneManager.LoadSceneAsync(paths[i], LoadSceneMode.Additive);
-                while (!pendingLoad.isDone)
-                {
-                    progress?.Invoke((i + Mathf.Clamp01(pendingLoad.progress / 0.9f)) / paths.Count);
-                    yield return null;
-                }
+                string path = SceneUtility.GetScenePathByBuildIndex(i);
+                if (path != current) paths.Add(path);
             }
-            scene = UnitySceneManager.GetSceneByPath(paths[i]);
-            foreach (var root in scene.GetRootGameObjects())
-                foreach (var stage in root.GetComponentsInChildren<StageManager>(true))
+            for (int i = 0; i < paths.Count; i++)
+            {
+                var scene = UnitySceneManager.GetSceneByPath(paths[i]);
+                if (!scene.isLoaded)
                 {
-                    stage.PrepareTilesForLoading();
-                    yield return null;
+                    pendingLoad = UnitySceneManager.LoadSceneAsync(paths[i], LoadSceneMode.Additive);
+                    if (pendingLoad == null) yield break;
+                    float deadline = Time.realtimeSinceStartup + 45f;
+                    while (!pendingLoad.isDone)
+                    {
+                        if (Time.realtimeSinceStartup >= deadline) yield break;
+                        progress?.Invoke((i + Mathf.Clamp01(pendingLoad.progress / 0.9f)) / paths.Count);
+                        yield return null;
+                    }
                 }
-            progress?.Invoke((float)(i + 1) / paths.Count);
-            yield return null;
+                scene = UnitySceneManager.GetSceneByPath(paths[i]);
+                if (!scene.isLoaded) yield break;
+                foreach (var root in scene.GetRootGameObjects())
+                    foreach (var stage in root.GetComponentsInChildren<StageManager>(true))
+                    {
+                        stage.PrepareTilesForLoading();
+                        yield return null;
+                    }
+                progress?.Invoke((float)(i + 1) / paths.Count);
+                yield return null;
+            }
+            completed = true;
+            progress?.Invoke(1f);
         }
-        pendingLoad = null;
-        IsPreparingScenes = false;
-        AreScenesPrepared = true;
-        progress?.Invoke(1f);
+        finally
+        {
+            if (pendingLoad != null && pendingLoad.isDone) pendingLoad = null;
+            IsPreparingScenes = false;
+            AreScenesPrepared = completed;
+            ScenePreparationFailed = !completed;
+        }
     }
 
     public static void LoadScene(string sceneName) => LoadSceneAsync(sceneName);

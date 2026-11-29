@@ -144,63 +144,20 @@ public abstract class HomingProjectile : MonoBehaviour
             );
     }
 
-    /// <summary>Damage 관련 값을 조회한다.</summary>
-    protected float GetDamage()
+    public virtual void HandleEnemyContact(Collider2D other)
     {
-        int level =
-            DataManager.Instance
-                .upgradeDatasDic[id]
-                .UpgradeLevel;
-
-        return DataManager.Instance
-            .upgradeDatasDic[id]
-            .damage[level];
-    }
-
-    /// <summary>다른 콜라이더가 진입했을 때 적중 효과를 처리한다.</summary>
-    public virtual void HandleEnemyContact(
-        Collider2D other
-    )
-    {
-        if (other.gameObject.layer ==
-            LayerMask.NameToLayer("Enemy"))
+        // EnemyCombat applies the captured damage; this component consumes pierces.
+        if (other.gameObject.layer == LayerMask.NameToLayer("Enemy"))
         {
-            EnemyCombat enemyCombat =
-                other.GetComponent<EnemyCombat>();
-
-            Collider2D targetCollider =
-                other.GetComponent<Collider2D>();
-
-            if (enemyCombat == null ||
-                targetCollider == null)
-            {
-                return;
-            }
-
-            Vector2 hitPoint =
-                targetCollider.ClosestPoint(
-                    transform.position
-                );
-
-            float damage = GetDamage();
-
-            // =====================================
-            // HP 감소
-            // =====================================
-
-            hp -= 1;
-
-            if (hp <= 0)
+            if (other.GetComponent<EnemyCombat>() != null && --hp <= 0)
                 pooledObject.DestroyObj();
         }
-
-        if (other.CompareTag("Wall"))
+        else if (other.CompareTag("Wall"))
         {
             pooledObject.DestroyObj();
         }
     }
 
-    /// <summary>벽에 닿은 투사체만 반환하며 적중 판정은 몬스터가 처리한다.</summary>
     protected void OnTriggerEnter2D(Collider2D other)
     {
         if (other.CompareTag("Wall")) pooledObject.DestroyObj();

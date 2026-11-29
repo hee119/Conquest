@@ -32,7 +32,10 @@ public sealed class UpgradeFusionController : MonoBehaviour
     private bool originalLayout;
     private int pendingResult;
     private bool committed;
-    private bool normalPanelWasActive;
+    private CanvasGroup backgroundGroup;
+    private float backgroundAlpha;
+    private bool backgroundInteractable;
+    private bool backgroundBlocksRaycasts;
     private UpgradeManager subscribedManager;
     private LocalizationManager subscribedLocalization;
 
@@ -54,8 +57,14 @@ public sealed class UpgradeFusionController : MonoBehaviour
         committed = false;
         if (normalUpgradePanel != null)
         {
-            normalPanelWasActive = normalUpgradePanel.activeSelf;
-            normalUpgradePanel.SetActive(false);
+            backgroundGroup = normalUpgradePanel.GetComponent<CanvasGroup>();
+            if (backgroundGroup == null) backgroundGroup = normalUpgradePanel.AddComponent<CanvasGroup>();
+            backgroundAlpha = backgroundGroup.alpha;
+            backgroundInteractable = backgroundGroup.interactable;
+            backgroundBlocksRaycasts = backgroundGroup.blocksRaycasts;
+            backgroundGroup.alpha *= 0.75f;
+            backgroundGroup.interactable = false;
+            backgroundGroup.blocksRaycasts = false;
         }
         ResetCard(first);
         ResetCard(second);
@@ -271,10 +280,10 @@ public sealed class UpgradeFusionController : MonoBehaviour
         collection.gameObject.SetActive(false);
         if (screen != null) screen.SetActive(false);
         if (upgradesMenu != null) upgradesMenu.SetActive(false);
-        Time.timeScale = 1f;
+        SettingsPause.SetGameplayTimeScale(1f);
     }
 
-    /// <summary>RestoreLayout 동작을 처리한다.</summary>
+    /// <summary>합성 전 카드 배치를 복원한다.</summary>
     private void RestoreLayout()
     {
         if (!captured) return;
@@ -305,7 +314,12 @@ public sealed class UpgradeFusionController : MonoBehaviour
         if (animationRoutine != null) StopCoroutine(animationRoutine);
         animationRoutine = null;
         RestoreLayout();
-        if (normalUpgradePanel != null) normalUpgradePanel.SetActive(normalPanelWasActive);
+        if (backgroundGroup != null)
+        {
+            backgroundGroup.alpha = backgroundAlpha;
+            backgroundGroup.interactable = backgroundInteractable;
+            backgroundGroup.blocksRaycasts = backgroundBlocksRaycasts;
+        }
         if (exitButton != null) exitButton.interactable = true;
         IsBusy = false;
     }

@@ -6,6 +6,15 @@ public class Poison : HomingProjectile
     private bool dotStarted = false;
     private AudioSource travelAudioSource;
     public bool isDamage = true;
+    private SpriteRenderer spriteRenderer;
+    private Sprite originalSprite;
+
+    protected override void Awake()
+    {
+        base.Awake();
+        spriteRenderer = GetComponent<SpriteRenderer>();
+        if (spriteRenderer != null) originalSprite = spriteRenderer.sprite;
+    }
 
     /// <summary>활성화될 때 필요한 이벤트와 동작을 시작한다.</summary>
     protected override void OnEnable()
@@ -79,6 +88,7 @@ public class Poison : HomingProjectile
         // 타겟 초기화
         target = null;
         
+        if (spriteRenderer != null) spriteRenderer.sprite = originalSprite;
         isDamage = true;
     }
 }

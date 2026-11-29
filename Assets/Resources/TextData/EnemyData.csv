@@ -8,5 +8,5 @@ Id,Name,Hp,HpRegenLate,Speed,Damage,Defense,Drop Exp Orb Id,ExplosionDamage,Expl
 106,Slime,180,0,3,2,30,300,0,0
 107,BombSlime,30,0,0.5,1,4,301,10,2
 108,Octopus,80,0,4.5,30,5,301,0,0
-150,Octopusking,3000,0,3,5,5,302,0,0
-151,SlimeKing,5000,0,4,10,5,302,0,0
+150,Octopusking,6000,0,3,5,30,302,0,0
+151,SlimeKing,20000,0,4,10,30,302,0,0

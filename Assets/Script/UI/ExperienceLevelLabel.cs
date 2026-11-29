@@ -28,7 +28,12 @@ public sealed class ExperienceLevelLabel : MonoBehaviour
 
     private void Refresh()
     {
-        if (label != null && levelManager != null)
+        if (label == null || levelManager == null)
+            return;
+
+        if (levelManager.IsMaxLevel)
+            label.SetText("MAX");
+        else
             label.SetText("LV {0}", levelManager.currentLevel);
     }
 

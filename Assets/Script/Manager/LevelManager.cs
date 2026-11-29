@@ -29,6 +29,9 @@ public class LevelManager : MonoBehaviour
     private int pendingBossLevels;
     public bool HasPendingBossLevel => pendingBossLevels > 0;
 
+    public bool IsMaxLevel => levelDatas != null && levelDatas.Length > 0 &&
+        currentLevel >= levelDatas.Length;
+
     public int RequiredExp => levelDatas != null && currentLevel >= 0 &&
         currentLevel < levelDatas.Length ? levelDatas[currentLevel] : 0;
 
@@ -63,6 +66,7 @@ public class LevelManager : MonoBehaviour
 
     private void Update()
     {
+        if (IsMaxLevel) pendingBossLevels = 0;
         if (pendingBossLevels > 0 && RequiredExp > 0 && upgradeUI != null &&
             !upgradeUI.activeSelf && Time.timeScale > 0f)
         {
@@ -159,10 +163,14 @@ public class LevelManager : MonoBehaviour
         minuteLevel++;
 
         upgradeUI.SetActive(true);
-        UpgradeManager.Instance.UpgradeListRenewal();
+        var manager = UpgradeManager.Instance;
+        manager.UpgradeListRenewal();
+
+        if (!manager.HasUpgradeChoices && !UpgradeFusionRules.HasAvailablePair(manager))
+            upgradeUI.SetActive(false);
 
         levelUpdate?.Invoke();
-        Time.timeScale = 0f;
+        if (upgradeUI.activeSelf) SettingsPause.SetGameplayTimeScale(0f);
         SoundManager.Instance?.PlayOneShotIgnoringPause(SoundIds.LevelUp);
     }
 }

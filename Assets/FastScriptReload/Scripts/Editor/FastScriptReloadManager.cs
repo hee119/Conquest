@@ -104,16 +104,19 @@ namespace FastScriptReload.Editor
             }
             
             const int msThresholdToConsiderSameChangeFromDifferentFileWatchers = 500;
-            var isDuplicatedChangesComingFromDifferentFileWatcher = _dynamicFileHotReloadStateEntries
-                .Any(f => f.FullFileName == filePath
-                          && (DateTime.UtcNow - f.FileChangedOn).TotalMilliseconds < msThresholdToConsiderSameChangeFromDifferentFileWatchers);
-            if (isDuplicatedChangesComingFromDifferentFileWatcher)
+            lock (_dynamicFileHotReloadStateEntries)
             {
-                LoggerScoped.LogWarning($"FastScriptReload: Looks like change to: {filePath} have already been added for processing. This can happen if you have multiple file watchers set in a way that they overlap.");
-                return;
+                var isDuplicate = _dynamicFileHotReloadStateEntries.Any(f =>
+                    f != null && f.FullFileName == filePath &&
+                    (DateTime.UtcNow - f.FileChangedOn).TotalMilliseconds < msThresholdToConsiderSameChangeFromDifferentFileWatchers);
+                if (isDuplicate)
+                {
+                    LoggerScoped.LogWarning($"FastScriptReload: Looks like change to: {filePath} have already been added for processing. This can happen if you have multiple file watchers set in a way that they overlap.");
+                    return;
+                }
+
+                _dynamicFileHotReloadStateEntries.Add(new DynamicFileHotReloadState(filePath, DateTime.UtcNow));
             }
-            
-            _dynamicFileHotReloadStateEntries.Add(new DynamicFileHotReloadState(filePath, DateTime.UtcNow));
         }
 
         public bool ShouldIgnoreFileChange()
@@ -546,18 +549,21 @@ namespace FastScriptReload.Editor
             }
             
             var assemblyChangesLoader = AssemblyChangesLoaderResolver.Instance.Resolve();
-            var changesAwaitingHotReload = _dynamicFileHotReloadStateEntries
-                .Where(e => e.IsAwaitingCompilation)
-                .ToList();
+            List<DynamicFileHotReloadState> changesAwaitingHotReload;
+            // File watcher callbacks can enqueue from different threads.
+            lock (_dynamicFileHotReloadStateEntries)
+            {
+                _dynamicFileHotReloadStateEntries.RemoveAll(entry => entry == null);
+                changesAwaitingHotReload = _dynamicFileHotReloadStateEntries
+                    .Where(e => e.IsAwaitingCompilation)
+                    .ToList();
+                foreach (var change in changesAwaitingHotReload)
+                    change.IsBeingProcessed = true;
+            }
 
             if (changesAwaitingHotReload.Any())
             {
                 UpdateLastProcessedDynamicFileHotReloadStates(changesAwaitingHotReload);
-                foreach (var c in changesAwaitingHotReload)
-                {
-                    c.IsBeingProcessed = true;
-                }
-
                 var unityMainThreadDispatcher = UnityMainThreadDispatcher.Instance.EnsureInitialized(); //need to pass that in, resolving on other than main thread will cause exception
                 Task.Run(() =>
                 {

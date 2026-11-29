@@ -277,7 +277,7 @@ public class StageManager : MonoBehaviour
             SpawnPickupLoop(
                 HealthPickup.PoolId,
                 data.healthSpawnIntervalSeconds,
-                data.healAmount
+                data.healPercent
             )
         );
 
@@ -305,7 +305,7 @@ public class StageManager : MonoBehaviour
     private IEnumerator SpawnPickupLoop(
         int pickupId,
         float interval,
-        int healAmount)
+        int healPercent)
     {
         while (true)
         {
@@ -338,7 +338,7 @@ public class StageManager : MonoBehaviour
                 pickup != null)
             {
                 pickup.GetComponent<HealthPickup>()
-                    .Configure(healAmount);
+                    .Configure(healPercent);
             }
         }
     }
@@ -1172,6 +1172,13 @@ public class StageManager : MonoBehaviour
         {
             if (spawnPoint == null)
                 continue;
+            if (camera != null)
+            {
+                Vector3 viewport = camera.WorldToViewportPoint(spawnPoint.position);
+                if (viewport.z > 0f && viewport.x >= 0f && viewport.x <= 1f &&
+                    viewport.y >= 0f && viewport.y <= 1f)
+                    continue;
+            }
 
             if (player == null)
             {
@@ -1302,6 +1309,8 @@ public class StageManager : MonoBehaviour
             );
 
             GameObject boss = null;
+            PooledObject bossPool = null;
+            uint bossSpawnVersion = 0;
 
             // ==================================
             // 보스 스폰
@@ -1327,6 +1336,8 @@ public class StageManager : MonoBehaviour
                 if (spawnedBoss != null)
                 {
                     boss = spawnedBoss;
+                    bossPool = boss.GetComponent<PooledObject>();
+                    bossSpawnVersion = bossPool != null ? bossPool.SpawnVersion : 0;
 
                     spawnedBoss
                         .GetComponent<BossHealthSource>()
@@ -1458,7 +1469,8 @@ public class StageManager : MonoBehaviour
                     IsUpgradeChoiceOpen ||
                     (
                         isBossWave
-                            ? boss != null && boss.activeInHierarchy
+                            ? boss != null && boss.activeInHierarchy &&
+                                (bossPool == null || bossPool.SpawnVersion == bossSpawnVersion)
                             : elapsed < duration && !requestNextWave
                     )
                 )
@@ -1578,29 +1590,12 @@ public class StageManager : MonoBehaviour
                     EnemyCombat defeatedBoss =
                         boss.GetComponent<EnemyCombat>();
 
-                    // 분열 자식 확인 없이
-                    // 현재 보스의 사망만 기다린다.
-                    yield return new WaitUntil(
-                        () =>
-                            boss == null ||
-                            (
-                                defeatedBoss != null &&
-                                defeatedBoss.isDead
-                            )
-                    );
+                    yield return new WaitUntil(() =>
+                        boss == null || !boss.activeInHierarchy || defeatedBoss == null ||
+                        defeatedBoss.isDead || (bossPool != null && bossPool.SpawnVersion != bossSpawnVersion));
 
-                    if (boss == null)
-                    {
-                        Debug.LogWarning(
-                            "[Boss] 보스가 처치 전에 사라져 웨이브를 종료합니다."
-                        );
-
-                        yield break;
-                    }
-
-                    bool defeated =
-                        defeatedBoss != null &&
-                        defeatedBoss.isDead;
+                    bool defeated = defeatedBoss != null && defeatedBoss.isDead &&
+                        (bossPool == null || bossPool.SpawnVersion == bossSpawnVersion);
 
                     if (!defeated)
                     {

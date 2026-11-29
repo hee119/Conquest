@@ -38,13 +38,24 @@ public class UpgradeImageSet : MonoBehaviour, IPointerClickHandler
         collection.transform.SetAsLastSibling();
     }
 
+    public bool IsAlreadySelected(int upgradeId)
+    {
+        if (upgradeId <= 0) return false;
+        var fusion = GetComponentInParent<UpgradeFusionController>();
+        if (fusion != null)
+            return (fusion.first != null && fusion.first.id == upgradeId) ||
+                   (fusion.second != null && fusion.second.id == upgradeId);
+        return id == upgradeId ||
+            (selected != null && selected != this && selected.id == upgradeId);
+    }
+
     /// <summary>Upgrade 관련 상태를 설정한다.</summary>
     public bool SetUpgrade(int upgradeId)
     {
         var fusion = GetComponentInParent<UpgradeFusionController>();
         if (fusion != null && (fusion.IsBusy || fusion.IsComplete))
             return false;
-        if (DataManager.Instance == null ||
+        if (IsAlreadySelected(upgradeId) || DataManager.Instance == null ||
             !DataManager.Instance.upgradeDatasDic.TryGetValue(upgradeId, out UpgradeData data))
             return false;
 

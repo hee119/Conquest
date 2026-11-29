@@ -11,13 +11,14 @@ public static class UpgradeHudRendering
     private static TMP_FontAsset font;
     private static Material collectedSkillIconMaterial;
     private static Material collectedStatIconMaterial;
-    private static readonly Material[] materials = new Material[3];
     private static readonly string[] materialPaths =
     {
         "UI/UpgradeHud/CollectedLevel",
         "UI/UpgradeHud/CooldownTime",
         "UI/UpgradeHud/CooldownLevel"
     };
+
+    private static readonly Material[] materials = new Material[materialPaths.Length];
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     private static void ResetReferences()
@@ -66,6 +67,7 @@ public static class UpgradeHudRendering
             text.font = font;
             text.fontSharedMaterial = materials[index];
         }
+        text.extraPadding = true;
         text.enableAutoSizing = false;
     }
 

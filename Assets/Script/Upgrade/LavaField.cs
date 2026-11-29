@@ -3,6 +3,16 @@ using UnityEngine;
 /// <summary>LavaField 증강 관련 동작과 상태를 관리한다.</summary>
 public class LavaField : Burn
 {
+    private int sourceBurnId;
+    private UpgradeInfo.Activation burnValues;
+
+    protected override void OnEnable()
+    {
+        base.OnEnable();
+        sourceBurnId = GameManager.Instance != null ? GameManager.Instance.burnPrefabId : 0;
+        burnValues = UpgradeInfo.Capture(sourceBurnId);
+    }
+
     protected override void OnTriggerEnter2D(Collider2D other)
     {
         if (!other.CompareTag("Enemy"))
@@ -33,7 +43,7 @@ public class LavaField : Burn
 
         // Burn 오브젝트 생성
         GameObject burn = PoolManager.Instance.Spawn(
-            GameManager.Instance.burnPrefabId,
+            sourceBurnId,
             other.transform.position
         );
         
@@ -47,11 +57,11 @@ public class LavaField : Burn
 
         if (burnComponent != null)
         {
-            burn.SetActive(true);
+            burn.GetComponent<UpgradeInfo>()?.SetActivation(burnValues);
             burnComponent.TargetBurn(other.gameObject);
 
             Debug.Log(
-                $"[LavaField] BurnID={GameManager.Instance.burnPrefabId}, " +
+                $"[LavaField] BurnID={sourceBurnId}, " +
                 $"isBurn={enemy.isBurn}, " +
                 $"BurnActive={burn.activeInHierarchy}"
             );        }

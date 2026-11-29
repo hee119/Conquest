@@ -6,7 +6,7 @@ public sealed class HealthPickup : MonoBehaviour
     public const int PoolId = 7000;
     public int id = PoolId;
 
-    private int healAmount;
+    private int healPercent;
     private PooledObject pooledObject;
 
     private void Awake()
@@ -14,9 +14,9 @@ public sealed class HealthPickup : MonoBehaviour
         pooledObject = GetComponent<PooledObject>();
     }
 
-    public void Configure(int amount)
+    public void Configure(int percent)
     {
-        healAmount = Mathf.Max(0, amount);
+        healPercent = Mathf.Clamp(percent, 0, 100);
     }
 
     private void OnTriggerEnter2D(Collider2D other)
@@ -28,7 +28,7 @@ public sealed class HealthPickup : MonoBehaviour
         if (combat == null || combat.isDead || combat.hp >= combat.maxHp)
             return;
 
-        combat.Heal(healAmount);
+        combat.Heal(combat.maxHp * (healPercent / 100f));
         pooledObject.DestroyObj();
     }
 }

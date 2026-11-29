@@ -5,7 +5,11 @@ public sealed class OctopusWaterCannonProjectile : PredictionBulletMove
     [SerializeField] private int impactEffectId = 1003;
     [SerializeField] private float maxLifetime = 8f;
     private float elapsed;
-    private void OnEnable() => elapsed = 0f;
+    protected override void OnEnable()
+    {
+        base.OnEnable();
+        elapsed = 0f;
+    }
     private void Update()
     {
         elapsed += Time.deltaTime;
@@ -17,10 +21,9 @@ public sealed class OctopusWaterCannonProjectile : PredictionBulletMove
         if (rb != null && rb.linearVelocity.sqrMagnitude > .001f)
             transform.rotation = Quaternion.Euler(0, 0, Mathf.Atan2(rb.linearVelocity.y, rb.linearVelocity.x) * Mathf.Rad2Deg);
     }
-    public override void OnTriggerEnter2D(Collider2D other)
+    protected override void OnImpact()
     {
-        if (target != null && other.CompareTag(target.tag) && PoolManager.Instance != null)
+        if (PoolManager.Instance != null)
             PoolManager.Instance.Spawn(impactEffectId, transform.position);
-        base.OnTriggerEnter2D(other);
     }
 }

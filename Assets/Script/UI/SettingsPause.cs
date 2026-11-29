@@ -2,7 +2,21 @@ using UnityEngine;
 
 public sealed class SettingsPause : MonoBehaviour
 {
-    private float previousTimeScale = 1f;
+    private static int openCount;
+    private static float gameplayTimeScale = 1f;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetPauseState()
+    {
+        openCount = 0;
+        gameplayTimeScale = 1f;
+    }
+
+    public static void SetGameplayTimeScale(float value)
+    {
+        gameplayTimeScale = value;
+        Time.timeScale = openCount > 0 ? 0f : value;
+    }
     private bool pauseApplied;
     private SoundManager soundManager;
 
@@ -11,7 +25,7 @@ public sealed class SettingsPause : MonoBehaviour
         if (!Application.isPlaying)
             return;
 
-        previousTimeScale = Time.timeScale;
+        if (openCount++ == 0) gameplayTimeScale = Time.timeScale;
         Time.timeScale = 0f;
         pauseApplied = true;
 
@@ -25,7 +39,8 @@ public sealed class SettingsPause : MonoBehaviour
         if (!Application.isPlaying || !pauseApplied)
             return;
 
-        Time.timeScale = previousTimeScale;
+        openCount = Mathf.Max(0, openCount - 1);
+        if (openCount == 0) Time.timeScale = gameplayTimeScale;
         pauseApplied = false;
 
         if (soundManager != null)

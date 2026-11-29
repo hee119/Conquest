@@ -16,11 +16,16 @@ public sealed class DamageNumberDisplay : MonoBehaviour
     private PlayerCombat player;
     public static void Show(Vector2 position, float damage, bool critical)
     {
-        if (damage <= 0f || !Application.isPlaying) return;
+        if (damage <= 0f || !Application.isPlaying || GameEndScreenController.IsShowing) return;
         if (instance == null)
             instance = FindFirstObjectByType<DamageNumberDisplay>();
         if (instance == null) return;
         instance.Spawn(position, damage, critical);
+    }
+
+    public static void ClearActive()
+    {
+        if (instance != null) instance.RecycleAll();
     }
 
     private void Awake()

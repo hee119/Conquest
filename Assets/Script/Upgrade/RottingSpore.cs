@@ -1,44 +1,32 @@
-using System;
-using System.Collections.Generic;
 using UnityEngine;
 
-/// <summary>RottingSpore 증강 관련 동작과 상태를 관리한다.</summary>
+/// <summary>부패 포자에 적중한 적에게 독을 붙인다.</summary>
 public class RottingSpore : MonoBehaviour
 {
     public Collider2D col;
     public int poisonId;
     public Sprite poisonSprite;
 
-    /// <summary>필요한 컴포넌트와 초기 상태를 준비한다.</summary>
-    public void Awake()
+    public void ApplyPoison(EnemyCombat enemy, UpgradeInfo.Activation values)
     {
-        col = GetComponent<Collider2D>();
-    }
+        if (enemy == null || !enemy.isActiveAndEnabled || enemy.isDead || enemy.IsDying ||
+            enemy.hp <= 0f || PoolManager.Instance == null)
+            return;
 
-    /// <summary>PoisonMoldBoom 동작을 처리한다.</summary>
-    public void PoisonMoldBoom()
-    {
-        UnityEngine.Debug.Log($"[RottingSpore] PoisonMoldBoom 호출됨 / poisonId={poisonId}");
-        ContactFilter2D filter = new ContactFilter2D();
-        filter.SetLayerMask(LayerMask.GetMask("Enemy"));
-        filter.useTriggers = true;
-
-        Collider2D[] results = new Collider2D[50];
-
-        int count = col.Overlap(filter, results);
-
-        for (int i = 0; i < count; i++)
+        var effect = PoolManager.Instance.Spawn(poisonId, enemy.transform.position);
+        if (effect == null) return;
+        if (!effect.TryGetComponent<Poison>(out var poison) ||
+            !effect.TryGetComponent<DotDamage>(out var dot) ||
+            !effect.TryGetComponent<UpgradeInfo>(out var upgrade))
         {
-            if (results[i] == null)
-                continue;
-
-            GameObject poisonObj = PoolManager.Instance.Spawn(poisonId, results[i].gameObject.transform.position);
-            Poison poison = poisonObj.GetComponent<Poison>();
-            DotDamage dotdamage = poisonObj.GetComponent<DotDamage>();
-            poisonObj.GetComponent<SpriteRenderer>().sprite = poisonSprite;
-            poison.isDamage = false;
-            dotdamage.SetTarget(results[i].gameObject);
+            effect.GetComponent<PooledObject>()?.DestroyObj();
+            return;
         }
+
+        upgrade.SetActivation(values);
+        if (poisonSprite != null && effect.TryGetComponent<SpriteRenderer>(out var renderer))
+            renderer.sprite = poisonSprite;
+        poison.isDamage = false;
+        dot.SetTarget(enemy.gameObject);
     }
 }
-    

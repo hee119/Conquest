@@ -287,7 +287,11 @@ public sealed class CutSceneController : MonoBehaviour, IPointerClickHandler
         if (fadeOverlay.color.a < 1f)
             yield return FadeTo(1f);
         yield return null;
+        while (GameSceneManager.IsLoading)
+            yield return null;
         SoundManager.Instance?.StopBgm();
+        PlayerPrefs.SetInt("Conquest.IntroCutsceneSeen", 1);
+        PlayerPrefs.Save();
         GameSceneManager.LoadSceneAsync(nextSceneName);
     }
 

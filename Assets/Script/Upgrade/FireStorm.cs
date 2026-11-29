@@ -123,8 +123,15 @@ public class FireStorm : HomingProjectile
                             hitPoint
                         );
 
-                    FireStorm fireStorm =
-                        fireStormObj.GetComponent<FireStorm>();
+                    if (fireStormObj == null)
+                        continue;
+                    if (!fireStormObj.TryGetComponent<FireStorm>(out var fireStorm))
+                    {
+                        fireStormObj.GetComponent<PooledObject>()?.DestroyObj();
+                        continue;
+                    }
+
+                    fireStorm.upgradeInfo.SetActivation(upgradeInfo.Values);
 
                     fireStorm.removeFromTarget =
                         removeFromTarget;

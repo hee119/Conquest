@@ -21,12 +21,8 @@ public class UpgradeCombine : MonoBehaviour
         var owned = manager != null
             ? new List<int>(manager.skillUpgrades)
             : new List<int>();
-        owned.Sort((a, b) =>
-        {
-            int maxedOrder = UpgradeFusionRules.IsMaxed(manager, b).CompareTo(
-                UpgradeFusionRules.IsMaxed(manager, a));
-            return maxedOrder != 0 ? maxedOrder : a.CompareTo(b);
-        });
+        owned.RemoveAll(id => !UpgradeFusionRules.IsMaxed(manager, id));
+        owned.Sort();
         int count = manager != null && data != null
             ? Mathf.Min(upgrades.Count, owned.Count) : 0;
 
@@ -48,9 +44,10 @@ public class UpgradeCombine : MonoBehaviour
                 if (icon.image != null)
                 {
                     icon.image.sprite = sprite;
-                    icon.image.color = new Color(1f, 1f, 1f,
-                        UpgradeFusionRules.IsMaxed(manager, icon.id) ? 1f : 0.5f);
-                    icon.image.raycastTarget = true;
+                    bool alreadySelected = upgradeImageSet != null &&
+                        upgradeImageSet.IsAlreadySelected(icon.id);
+                    icon.image.color = new Color(1f, 1f, 1f, alreadySelected ? 0.5f : 1f);
+                    icon.image.raycastTarget = !alreadySelected;
                 }
             }
             /// <summary>if 동작을 처리한다.</summary>

@@ -64,7 +64,7 @@ public sealed class UpgradeCooldownHud : MonoBehaviour
         layoutDirty = true;
     }
 
-    public static UpgradeCooldownHud FindInScene()
+    public static global::UpgradeCooldownHud FindInScene()
     {
         return FindFirstObjectByType<UpgradeCooldownHud>(
             FindObjectsInactive.Include);
@@ -244,8 +244,9 @@ public sealed class UpgradeCooldownHud : MonoBehaviour
         if (entry.Root == null)
             return;
 
-        int level = manager.GetUpgradeDisplayLevel(upgradeId);
-        entry.SetLevel(level);
+        // Existing HUD entries from before a hot reload can still have a level label.
+        if (entry.LevelText != null)
+            SetActive(entry.LevelText.gameObject, false);
 
         if (manager.IsPersistentUpgrade(upgradeId))
         {
@@ -409,7 +410,6 @@ public sealed class UpgradeCooldownHud : MonoBehaviour
         shade.preserveAspect = true;
 
         TextMeshProUGUI timeText = CreateText(dynamicRect);
-        TextMeshProUGUI levelText = CreateLevelText(dynamicRect);
 
         CooldownEntry entry = new CooldownEntry(
             entryObject,
@@ -417,7 +417,7 @@ public sealed class UpgradeCooldownHud : MonoBehaviour
             icon,
             shade,
             timeText,
-            levelText);
+            null);
 
         MatchCollectedIcon(upgradeId, entry);
 

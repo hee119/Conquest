@@ -7,6 +7,12 @@ public class BulletMove : MonoBehaviour
     protected PooledObject pooledObject;
     public GameObject target;
     protected Rigidbody2D rb;
+    private bool impactConsumed;
+
+    protected virtual void OnEnable()
+    {
+        impactConsumed = false;
+    }
 
    
     public void Awake()
@@ -32,15 +38,29 @@ public class BulletMove : MonoBehaviour
 
     public virtual void OnTriggerEnter2D(Collider2D other)
     {
-        if (other.CompareTag("Enemy")) return;
+        if (impactConsumed || !isActiveAndEnabled || target == null ||
+            other.CompareTag("Enemy"))
+            return;
 
-        if (target != null && other.CompareTag(target.tag))
+        PlayerCombat player = null;
+        if (target.CompareTag("Player"))
         {
-            if (target.CompareTag("Player"))
-            {
-                other.GetComponent<PlayerCombat>().TakeDamage(bulletInfo.damage);
-            }
-            pooledObject.DestroyObj();
+            player = other.GetComponentInParent<PlayerCombat>();
+            if (player == null)
+                return;
         }
+        else if (!other.CompareTag(target.tag))
+        {
+            return;
+        }
+
+        // Reserve the impact before damage or effect callbacks can run.
+        impactConsumed = true;
+        OnImpact();
+        if (player != null && bulletInfo != null)
+            player.TakeDamage(bulletInfo.damage);
+        pooledObject?.DestroyObj();
     }
+
+    protected virtual void OnImpact() { }
 }

@@ -19,6 +19,7 @@ public class PlayerCombat : MonoBehaviour, ICombat
     private SpriteRenderer[] spriteRenderers;
     private PlayerMove playerMove;
     private ScreenHitFlash screenHitFlash;
+    [SerializeField] private GameObject playerWorldBars;
 
     public event Action hpUpdate;
     public event Action Death;
@@ -217,9 +218,11 @@ public class PlayerCombat : MonoBehaviour, ICombat
         UpdateHpUI();
     }
 
+    public bool CanReceiveDamage => !isDead && (playerMove == null || !playerMove.IsDashing);
+
     public void TakeDamage(int damage)
     {
-        if (isDead || (playerMove != null && playerMove.IsDashing))
+        if (!CanReceiveDamage)
             return;
 
         float defense =
@@ -290,6 +293,7 @@ public class PlayerCombat : MonoBehaviour, ICombat
             }
         }
 
+        if (playerWorldBars != null) playerWorldBars.SetActive(true);
         hpUpdate?.Invoke();
     }
 
@@ -299,9 +303,12 @@ public class PlayerCombat : MonoBehaviour, ICombat
 
     public void Die()
     {
+        if (isDead) return;
         isDead = true;
 
+        if (playerWorldBars != null) playerWorldBars.SetActive(false);
         Death?.Invoke();
+        SoundManager.Instance?.StopAllSfx();
         GameEndScreenController.ShowGameOver();
 
         gameObject.SetActive(false);

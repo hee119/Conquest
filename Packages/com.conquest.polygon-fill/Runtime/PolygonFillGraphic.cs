@@ -124,14 +124,16 @@ namespace Conquest.PolygonFill
         public void SetCorners(IEnumerable<Vector2> normalizedPositions)
         {
             EnsureCornerList();
-            corners.Clear();
-
+            // The input may enumerate Corners; finish reading before clearing it.
+            var updatedCorners = new List<Vector2>();
             if (normalizedPositions != null)
             {
                 foreach (Vector2 point in normalizedPositions)
-                    corners.Add(ClampPoint(point));
+                    updatedCorners.Add(ClampPoint(point));
             }
 
+            corners.Clear();
+            corners.AddRange(updatedCorners);
             SetVerticesDirty();
         }
 

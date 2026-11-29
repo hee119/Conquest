@@ -39,71 +39,30 @@ public class DetectUpgrade : MonoBehaviour
     /// <summary>DetectUpgradeCor 동작을 처리한다.</summary>
     public virtual IEnumerator DetectUpgradeCor(int id, bool chain = false, GameObject target = null)
     {
-        if (UpgradeManager.Instance.upgradeCor.TryGetValue(id, out IEnumerator cor))
-        {
-            if (cor == null)
-            {
-                yield break;
-            }
-        }
-        // =========================================
-        // 일반 공격
-        // =========================================
         while (true)
         {
             UpgradeData data = GetUpgradeData(id, false);
-            detectionRange = data.detectionRange; // 기즈모용
-
-            Debug.Log(
-                $"[DetectUpgrade] 데이터 갱신 | " +
-                $"ID={id} | Count={data.count} | " +
-                $"CoolTime={data.coolTime} | " +
-                $"Range={data.detectionRange}"
-            );
-
-            List<Collider2D> enemies =
-                DetectEnemies(data.detectionRange);
-
-            Debug.Log(
-                $"[DetectUpgrade] 적 탐색 결과 | " +
-                $"Count={enemies.Count}"
-            );
-
-            if (enemies.Count == 0)
+            detectionRange = data.detectionRange;
+            List<Collider2D> enemies = DetectEnemies(data.detectionRange);
+            int attacks = 0;
+            for (int i = 0; i < data.count; i++)
             {
-                yield return null;
+                Transform closest = FindClosestEnemy(enemies);
+                if (closest == null)
+                    break;
+
+                Attack(id, closest.position, closest.gameObject);
+                attacks++;
+                enemies.RemoveAll(collider => collider == null || collider.transform == closest);
+            }
+
+            if (attacks == 0)
+            {
+                yield return new WaitForSeconds(0.1f);
                 continue;
             }
 
-            for (int i = 0; i < data.count; i++)
-            {
-                Transform closestEnemy =
-                    FindClosestEnemy(enemies);
-
-                if (closestEnemy == null)
-                    break;
-
-                Vector3 targetPos =
-                    closestEnemy.position;
-
-                Attack(
-                    id,
-                    targetPos,
-                    closestEnemy.gameObject,
-                    false
-                );
-
-                Collider2D collider =
-                    closestEnemy.GetComponent<Collider2D>();
-
-                if (collider != null)
-                {
-                    enemies.Remove(collider);
-                }
-            }
-
             UpgradeManager.Instance.BeginUpgradeCooldown(id, data.coolTime);
-            /// <summary>WaitForSeconds 동작을 처리한다.</summary>
             yield return new WaitForSeconds(data.coolTime);
         }
     }
@@ -139,6 +98,9 @@ public class DetectUpgrade : MonoBehaviour
     {
         int enemyLayer =
             LayerMask.GetMask("Enemy");
+
+        if (player == null || !player.activeInHierarchy)
+            return new List<Collider2D>();
 
         Collider2D[] detected =
             Physics2D.OverlapCircleAll(
@@ -190,7 +152,7 @@ public class DetectUpgrade : MonoBehaviour
                 continue;
 
             EnemyCombat combat = enemy.GetComponent<EnemyCombat>();
-            if (combat == null || combat.isDead)
+            if (combat == null || combat.isDead || combat.IsDying)
                 continue;
 
             float distance =

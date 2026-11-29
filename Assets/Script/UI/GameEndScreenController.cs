@@ -10,6 +10,7 @@ using UnityEngine.UI;
 public sealed class GameEndScreenController : MonoBehaviour
 {
     private static GameEndScreenController instance;
+    public static bool IsShowing => instance != null && instance.isActiveAndEnabled && instance.isShowing;
 
     [SerializeField] private GameObject overlay;
     [SerializeField] private GameObject demoClearOverlay;
@@ -26,6 +27,7 @@ public sealed class GameEndScreenController : MonoBehaviour
     private UnityEngine.UI.Button gameOverLobby;
     private string stageSceneName;
     private bool isShowing;
+    private bool clearRewardsRevealed;
     private CanvasGroup[] contentGroups;
     private Image overlayImage;
     private Image panelImage;
@@ -189,6 +191,8 @@ public sealed class GameEndScreenController : MonoBehaviour
             return;
 
         isShowing = true;
+        clearRewardsRevealed = false;
+        DamageNumberDisplay.ClearActive();
         isClearShowing = isClear;
         RunReward reward = CharacterProgression.GrantResult(isClear);
         RunRewardView rewardView = overlay.GetComponentInChildren<RunRewardView>(true);
@@ -242,7 +246,7 @@ public sealed class GameEndScreenController : MonoBehaviour
             retryButtonText.text = isClear
                 ? Translate("end_play_again")
                 : Translate("end_retry");
-        Time.timeScale = 0f;
+        SettingsPause.SetGameplayTimeScale(0f);
 
         if (overlayRevealMaterial == null || panelRevealMaterial == null)
         {
@@ -343,6 +347,13 @@ public sealed class GameEndScreenController : MonoBehaviour
 
     private void ShowClearButtons()
     {
+        if (!isShowing || !isClearShowing || clearRewardsRevealed)
+            return;
+
+        clearRewardsRevealed = true;
+        if (clearMessageTypewriter != null)
+            clearMessageTypewriter.onTextShowed.RemoveListener(ShowClearButtons);
+
         overlay.GetComponentInChildren<RunRewardView>(true)?.PlayReveal();
         if (contentGroups != null)
         {
@@ -448,7 +459,8 @@ public sealed class GameEndScreenController : MonoBehaviour
         if (GameSceneManager.IsLoading)
             return;
 
-        Time.timeScale = 1f;
+        SoundManager.Instance?.StopAllSfx();
+        SettingsPause.SetGameplayTimeScale(1f);
         if (StageManager.Instance != null)
             StageManager.Instance.StopRun();
         if (UpgradeManager.Instance != null)
@@ -475,7 +487,8 @@ public sealed class GameEndScreenController : MonoBehaviour
         if (GameSceneManager.IsLoading)
             return;
 
-        Time.timeScale = 1f;
+        SoundManager.Instance?.StopAllSfx();
+        SettingsPause.SetGameplayTimeScale(1f);
         if (StageManager.Instance != null)
             StageManager.Instance.StopRun();
         if (UpgradeManager.Instance != null)

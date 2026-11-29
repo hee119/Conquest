@@ -420,7 +420,7 @@ public class SlimeKing : SplitEnemy
             target.z = ground.z;
 
             if (bodyObstacle != null)
-                target = bodyObstacle.ClampToMap(target);
+                target = bodyObstacle.ClampToTrees(ground, bodyObstacle.ClampToMap(target));
 
             airbornePos = target;
 
@@ -571,7 +571,7 @@ public class SlimeKing : SplitEnemy
 
         Vector3 boundedFirstStep =
             bodyObstacle != null
-                ? bodyObstacle.ClampToMap(firstStep)
+                ? bodyObstacle.ClampToTrees(start, bodyObstacle.ClampToMap(firstStep))
                 : firstStep;
 
         bool canSlide =
@@ -653,7 +653,7 @@ public class SlimeKing : SplitEnemy
 
             Vector3 bounded =
                 bodyObstacle != null
-                    ? bodyObstacle.ClampToMap(desired)
+                    ? bodyObstacle.ClampToTrees(position, bodyObstacle.ClampToMap(desired))
                     : desired;
 
             if (

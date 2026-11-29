@@ -11644,7 +11644,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::CharacterCardVisual
   hoverOutlineMaterial: {fileID: 2100000, guid: 99815f44f52f04dfe98205d8c3f7fb14,
     type: 2}
-  selectionGlowMaterial: {fileID: 2100000, guid: 7097d559709ec43879a873472357109a,
+  selectionGlowMaterial: {fileID: 2100000, guid: 1c4af48620896474698506ab12d1e336,
     type: 2}
   hoverOpacity: 0.88
 --- !u!1 &1055428974
@@ -12266,7 +12266,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::CharacterCardVisual
   hoverOutlineMaterial: {fileID: 2100000, guid: 99815f44f52f04dfe98205d8c3f7fb14,
     type: 2}
-  selectionGlowMaterial: {fileID: 2100000, guid: 7097d559709ec43879a873472357109a,
+  selectionGlowMaterial: {fileID: 2100000, guid: 1c4af48620896474698506ab12d1e336,
     type: 2}
   hoverOpacity: 0.88
 --- !u!1 &1085287497

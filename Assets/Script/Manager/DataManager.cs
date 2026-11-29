@@ -230,10 +230,10 @@ public void ApplyCustomCharacterStats()
                 !int.TryParse(columns[0].Trim(), out int stage) ||
                 !float.TryParse(columns[1].Trim(), System.Globalization.NumberStyles.Float,
                     System.Globalization.CultureInfo.InvariantCulture, out float healthInterval) ||
-                !int.TryParse(columns[2].Trim(), out int healAmount) ||
+                !int.TryParse(columns[2].Trim(), out int healPercent) ||
                 !float.TryParse(columns[3].Trim(), System.Globalization.NumberStyles.Float,
                     System.Globalization.CultureInfo.InvariantCulture, out float magnetInterval) ||
-                stage < 1 || healthInterval <= 0f || healAmount <= 0 || magnetInterval <= 0f)
+                stage < 1 || healthInterval <= 0f || healPercent <= 0 || healPercent > 100 || magnetInterval <= 0f)
             {
                 Debug.LogWarning($"HealthPickupData 행을 건너뜁니다: {i + 1} ({line})");
                 continue;
@@ -242,7 +242,7 @@ public void ApplyCustomCharacterStats()
             pickupSpawnDatas[stage] = new PickupSpawnData
             {
                 healthSpawnIntervalSeconds = healthInterval,
-                healAmount = healAmount,
+                healPercent = healPercent,
                 magnetSpawnIntervalSeconds = magnetInterval
             };
         }
@@ -455,10 +455,10 @@ public void ApplyCustomCharacterStats()
                 !int.TryParse(data[0].Trim(), out int id) ||
                 !int.TryParse(data[2].Split(',')[0].Trim(), out int hp) ||
                 !int.TryParse(data[3].Split(',')[0].Trim(), out int hpRegenRate) ||
-                !float.TryParse(data[4].Split(',')[0].Trim(), out float speed) ||
-                !float.TryParse(data[5].Split(',')[0].Trim(), out float damage) ||
+                !TryCsvFloat(data[4].Split(',')[0].Trim(), out float speed) ||
+                !TryCsvFloat(data[5].Split(',')[0].Trim(), out float damage) ||
                 !int.TryParse(data[6].Split(',')[0].Trim(), out int defense) ||
-                !float.TryParse(data[7].Split(',')[0].Trim(), out float criticalDamage) ||
+                !TryCsvFloat(data[7].Split(',')[0].Trim(), out float criticalDamage) ||
                 !int.TryParse(data[8].Split(',')[0].Trim(), out int criticalChance))
             {
                 Debug.LogWarning($"PlayerData 행을 건너뜁니다. line={i + 1}, value=\"{line}\"");
@@ -512,57 +512,45 @@ public void ApplyCustomCharacterStats()
     TextAsset textAsset =
         Resources.Load<TextAsset>("TextData/EnemyData");
 
+    if (textAsset == null)
+    {
+        Debug.LogError("EnemyData.csv를 찾을 수 없습니다.");
+        return;
+    }
+
     playerAndEnemyDataText = textAsset.text;
-
-    string[] lines =
-        playerAndEnemyDataText.Split('\n');
-
+    var rows = new Dictionary<int, EnemyData>();
+    string[] lines = playerAndEnemyDataText.Split('\n');
     for (int i = 1; i < lines.Length; i++)
     {
-        if (string.IsNullOrWhiteSpace(lines[i]))
-            continue;
+        if (string.IsNullOrWhiteSpace(lines[i])) continue;
+        var columns = ParseCsvLine(lines[i]);
+        if (columns.Length < 10 ||
+            !TryCsvInt(columns[0], out int id) ||
+            !TryCsvFloat(columns[2], out float hp) ||
+            !TryCsvInt(columns[3], out int regeneration) ||
+            !TryCsvFloat(columns[4], out float speed) ||
+            !TryCsvInt(columns[5], out int damage) ||
+            !TryCsvInt(columns[6], out int defense) ||
+            !TryCsvInt(columns[7], out int exp) ||
+            !TryCsvInt(columns[8], out int explosionDamage) ||
+            !TryCsvInt(columns[9], out int explosionRange) ||
+            rows.ContainsKey(id))
+        {
+            Debug.LogError($"EnemyData.csv {i + 1}행이 잘못되어 기존 데이터를 유지합니다.");
+            return;
+        }
 
-        string[] data =
-            lines[i].Split(",");
-
-        EnemyData enemyData =
-            new EnemyData();
-
-        enemyData.id =
-            int.Parse(data[0]);
-
-        enemyData.name =
-            data[1];
-
-        enemyData.hp =
-            float.Parse(data[2], System.Globalization.CultureInfo.InvariantCulture);
-
-        enemyData.hpRegenRate =
-            int.Parse(data[3]);
-
-        enemyData.speed =
-            float.Parse(data[4]);
-
-        enemyData.damage =
-            int.Parse(data[5]);
-
-        enemyData.defense =
-            int.Parse(data[6]);
-
-        enemyData.dropExpOrbId =
-            int.Parse(data[7]);
-
-        enemyData.explosionDamage =
-            int.Parse(data[8]);
-
-        enemyData.explosionRange =
-            int.Parse(data[9]);
-
-        enemyDatasDic.Add(
-            enemyData.id,
-            enemyData
-        );
+        rows.Add(id, new EnemyData
+        {
+            id = id, name = columns[1], hp = hp, hpRegenRate = regeneration,
+            speed = speed, damage = damage, defense = defense, dropExpOrbId = exp,
+            explosionDamage = explosionDamage, explosionRange = explosionRange
+        });
     }
+
+    enemyDatasDic.Clear();
+    foreach (var row in rows) enemyDatasDic.Add(row.Key, row.Value);
 
     GameObject[] enemyPrefabs =
         Resources.LoadAll<GameObject>(
@@ -866,188 +854,98 @@ public void ApplyCustomCharacterStats()
         System.StringSplitOptions.RemoveEmptyEntries
     );
 
+    var rows = new Dictionary<int, UpgradeData>();
     for (int i = 1; i < lines.Length; i++)
-{
-    if (string.IsNullOrWhiteSpace(lines[i]))
-        continue;
-
-    string[] upgradeData = ParseCsvLine(lines[i]);
-
-    if (upgradeData.Length < 12)
     {
-        Debug.LogError(
-            $"CSV 데이터 부족\n" +
-            $"Line: {i + 1}\n" +
-            $"내용: {lines[i]}"
-        );
-        continue;
+        if (string.IsNullOrWhiteSpace(lines[i])) continue;
+        var columns = ParseCsvLine(lines[i]);
+        try
+        {
+            if (columns.Length != 24)
+                throw new FormatException("24개 열이 필요합니다.");
+
+            int id = ParseCsvInt(columns[0]);
+            var data = new UpgradeData
+            {
+                id = id, name = columns[1].Trim(), type = columns[2].Trim(),
+                function = columns[3].Trim(),
+                coolTime = CsvLevels(columns[4], ParseCsvFloat),
+                count = CsvLevels(columns[5], ParseCsvInt),
+                detectionRange = CsvLevels(columns[6], ParseCsvFloat),
+                damage = CsvLevels(columns[7], ParseCsvFloat),
+                speed = ParseCsvFloat(columns[8]),
+                dotDamage = CsvLevels(columns[9], ParseCsvFloat),
+                dotCount = CsvLevels(columns[10], ParseCsvInt),
+                hp = ParseCsvInt(columns[11]),
+                slow = CsvLevels(columns[12], ParseCsvFloat),
+                lifetime = ParseCsvInt(columns[13]),
+                debuffChance = CsvLevels(columns[14], ParseCsvInt),
+                orbitTime = CsvLevels(columns[15], ParseCsvInt),
+                description = columns[16].Trim(),
+                combinationList = CsvIds(columns[17]),
+                result = CsvIds(columns[18]),
+                chainCount = ParseOptionalCsvInt(columns[19]),
+                chainRange = string.IsNullOrWhiteSpace(columns[20]) ? 0f : ParseCsvFloat(columns[20]),
+                boomDamage = ParseOptionalCsvInt(columns[21]),
+                explosionRange = string.IsNullOrWhiteSpace(columns[22]) ? 0f : ParseCsvFloat(columns[22]),
+                tier = ParseOptionalCsvInt(columns[23])
+            };
+            if (rows.ContainsKey(id) || data.combinationList.Length != data.result.Length)
+                throw new FormatException("중복 ID 또는 잘못된 합성 열입니다.");
+
+            upgradeImagesDic.TryGetValue(id, out data.sprite);
+            if (upgradeDatasDic.TryGetValue(id, out var existing))
+                data.upgradeLevel = existing.upgradeLevel;
+            rows.Add(id, data);
+        }
+        catch (Exception error) when (error is FormatException || error is OverflowException)
+        {
+            Debug.LogError($"UpgradeData.csv {i + 1}행 오류: {error.Message}. 기존 데이터를 유지합니다.");
+            yield break;
+        }
     }
 
-    Debug.Log($"CSV Line {i + 1} ID = [{upgradeData[0]}]");
-
-    if (!int.TryParse(upgradeData[0].Trim(), out int id))
+    var manager = UpgradeManager.Instance;
+    foreach (var row in rows)
     {
-        Debug.LogError(
-            $"ID 파싱 실패!\n" +
-            $"Line: {i + 1}\n" +
-            $"ID 값: [{upgradeData[0]}]\n" +
-            $"전체 줄: {lines[i]}"
-        );
-
-        continue;
+        bool alreadyLoaded = upgradeDatasDic.ContainsKey(row.Key);
+        upgradeDatasDic[row.Key] = row.Value;
+        if (!alreadyLoaded && row.Value.tier <= 0 && !manager.upgrades.Contains(row.Key))
+            manager.upgrades.Add(row.Key);
     }
-
-    UpgradeData upgradeDataTemp = new UpgradeData();
-
-    // ID
-    upgradeDataTemp.id = id;
-
-    // 이름
-    upgradeDataTemp.name =
-        upgradeData[1].Trim();
-
-    // 타입
-    upgradeDataTemp.type =
-        upgradeData[2].Trim();
-
-    // 함수
-    upgradeDataTemp.function =
-        upgradeData[3].Trim();
-
-    // CoolTime
-    upgradeDataTemp.coolTime =
-        upgradeData[4]
-            .Split(',')
-            .Select(x => float.Parse(x.Trim()))
-            .ToArray();
-
-    // Count
-    upgradeDataTemp.count =
-        upgradeData[5]
-            .Split(',')
-            .Select(x => int.Parse(x.Trim()))
-            .ToArray();
-
-    // Detection Range
-    upgradeDataTemp.detectionRange =
-        upgradeData[6]
-            .Split(',')
-            .Select(x => float.Parse(x.Trim()))
-            .ToArray();
-
-    // Damage
-    upgradeDataTemp.damage =
-        upgradeData[7]
-            .Split(',')
-            .Select(x => float.Parse(x.Trim()))
-            .ToArray();
-
-    // Speed
-    upgradeDataTemp.speed =
-        float.Parse(upgradeData[8].Trim());
-
-    // Dot Damage
-    upgradeDataTemp.dotDamage =
-        upgradeData[9]
-            .Split(',')
-            .Select(x => float.Parse(x.Trim()))
-            .ToArray();
-
-    // Dot Duration
-    upgradeDataTemp.dotCount =
-        upgradeData[10]
-            .Split(',')
-            .Select(x => int.Parse(x.Trim()))
-            .ToArray();
-
-    upgradeDataTemp.hp =
-        int.Parse(upgradeData[11].Trim());
-    
-    upgradeDataTemp.slow =
-        upgradeData[12]
-            .Split(',')
-            .Select(x => float.Parse(x.Trim()))
-            .ToArray();
-    
-    upgradeDataTemp.lifetime =         
-        int.Parse(upgradeData[13].Trim());
-    
-    upgradeDataTemp.debuffChance =
-        upgradeData[14]
-            .Split(',')
-            .Select(x => int.Parse(x.Trim()))
-            .ToArray();
-    
-    upgradeDataTemp.orbitTime =
-        upgradeData[15]
-            .Split(',')
-            .Select(x => int.Parse(x.Trim()))
-            .ToArray();
-    
-    upgradeDataTemp.description = upgradeData[16].Trim();
-    
-    upgradeDataTemp.combinationList =
-        string.IsNullOrWhiteSpace(upgradeData[17])
-            ? Array.Empty<int>()
-            : upgradeData[17]
-                .Split(',')
-                .Select(x => int.Parse(x.Trim()))
-                .ToArray();
-    
-    upgradeDataTemp.result =
-        string.IsNullOrWhiteSpace(upgradeData[18])
-            ? Array.Empty<int>()
-            : upgradeData[18]
-                .Split(',')
-                .Select(x => int.Parse(x.Trim()))
-                .ToArray();
-    
-    upgradeDataTemp.chainCount =
-        string.IsNullOrWhiteSpace(upgradeData[19])
-            ? 0
-            : int.Parse(upgradeData[19].Trim()); 
-    
-    upgradeDataTemp.chainRange =
-        string.IsNullOrWhiteSpace(upgradeData[20])
-            ? 0
-            : float.Parse(upgradeData[20].Trim()); 
-    
-    upgradeDataTemp.boomDamage = string.IsNullOrWhiteSpace(upgradeData[21])
-        ? 0
-        : int.Parse(upgradeData[21].Trim()); 
-    
-    upgradeDataTemp.explosionRange = string.IsNullOrWhiteSpace(upgradeData[22])
-        ? 0
-        : float.Parse(upgradeData[22].Trim()); 
-    
-    upgradeDataTemp.tier = string.IsNullOrWhiteSpace(upgradeData[23])
-        ? 0
-        : int.Parse(upgradeData[23].Trim()); 
-
-    // 이미지
-    if (upgradeImagesDic.TryGetValue(
-        upgradeDataTemp.id,
-        out Sprite sprite))
-    {
-        upgradeDataTemp.sprite = sprite;
-    }
-    if (upgradeDataTemp.tier <= 0)
-    {
-        UpgradeManager.Instance.upgrades.Add(
-            upgradeDataTemp.id
-        );
-    }
-
-    upgradeDatasDic.Add(
-        upgradeDataTemp.id,
-        upgradeDataTemp
-    );
-}
 
     // 업그레이드 함수 연결
     UpgradeManager.Instance.UpgradesInit();
 }
-    
+
+    private static bool TryCsvInt(string value, out int result) =>
+        int.TryParse(value, System.Globalization.NumberStyles.Integer,
+            System.Globalization.CultureInfo.InvariantCulture, out result);
+
+    private static bool TryCsvFloat(string value, out float result) =>
+        float.TryParse(value, System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture, out result) &&
+        !float.IsNaN(result) && !float.IsInfinity(result);
+
+    private static int ParseCsvInt(string value) =>
+        TryCsvInt(value, out var parsed) ? parsed : throw new FormatException($"잘못된 정수: {value}");
+
+    private static float ParseCsvFloat(string value) =>
+        TryCsvFloat(value, out var parsed) ? parsed : throw new FormatException($"잘못된 숫자: {value}");
+
+    private static int ParseOptionalCsvInt(string value) =>
+        string.IsNullOrWhiteSpace(value) ? 0 : ParseCsvInt(value);
+
+    private static int[] CsvIds(string value) =>
+        string.IsNullOrWhiteSpace(value) ? Array.Empty<int>() : value.Split(',').Select(ParseCsvInt).ToArray();
+
+    private static T[] CsvLevels<T>(string value, Func<string, T> parse)
+    {
+        var levels = value.Split(',');
+        if (levels.Length != 5) throw new FormatException("레벨별 수치 5개가 필요합니다.");
+        return levels.Select(parse).ToArray();
+    }
+
     public IEnumerator GetStatUpgradeDatasCor()
     {
         yield return new WaitUntil(() => UpgradeManager.Instance != null);
@@ -1191,37 +1089,43 @@ public void ApplyCustomCharacterStats()
     public void GetBulletData()
     {
         TextAsset textAsset = Resources.Load<TextAsset>("TextData/BulletData");
-        bulletDataText = textAsset.text;
+        if (textAsset == null)
+        {
+            Debug.LogError("BulletData.csv를 찾을 수 없습니다.");
+            return;
+        }
 
-        string[] lines = textAsset.text.Split('\n');
+        bulletDataText = textAsset.text;
+        var rows = new Dictionary<int, BulletData>();
+        string[] lines = bulletDataText.Split('\n');
 
         for (int i = 1; i < lines.Length; i++)
         {
-            if (string.IsNullOrWhiteSpace(lines[i]))
-                continue;
-
-            string[] bulletData = ParseCsvLine(lines[i]);
-
-            BulletData bulletDataTemp = new BulletData();
-
-            bulletDataTemp.id = int.Parse(bulletData[0]);
-            bulletDataTemp.damage = int.Parse(bulletData[1]);
-            bulletDataTemp.range = int.Parse(bulletData[2]);
-            bulletDataTemp.speed = int.Parse(bulletData[3]);
-
-            bulletDatasDic.Add(bulletDataTemp.id, bulletDataTemp);
+            if (string.IsNullOrWhiteSpace(lines[i])) continue;
+            var columns = ParseCsvLine(lines[i]);
+            if (columns.Length < 4 || !TryCsvInt(columns[0], out int id) ||
+                !TryCsvInt(columns[1], out int damage) || !TryCsvInt(columns[2], out int range) ||
+                !TryCsvInt(columns[3], out int speed) || rows.ContainsKey(id))
+            {
+                Debug.LogError($"BulletData.csv {i + 1}행이 잘못되어 기존 데이터를 유지합니다.");
+                return;
+            }
+            rows.Add(id, new BulletData { id = id, damage = damage, range = range, speed = speed });
         }
-        
+
+        bulletDatasDic.Clear();
+        foreach (var row in rows) bulletDatasDic.Add(row.Key, row.Value);
+
         GameObject[] bulletPrefabs = Resources.LoadAll<GameObject>("Prefabs/Bullet");
 
         foreach (GameObject prefab in bulletPrefabs)
         {
             BulletInfo bulletInfo = prefab.GetComponent<BulletInfo>();
-            if (bulletInfo != null)
+            if (bulletInfo != null && bulletDatasDic.TryGetValue(bulletInfo.id, out var data))
             {
-                bulletInfo.damage = bulletDatasDic[bulletInfo.id].damage;
-                bulletInfo.range = bulletDatasDic[bulletInfo.id].range;
-                bulletInfo.speed = bulletDatasDic[bulletInfo.id].speed;
+                bulletInfo.damage = data.damage;
+                bulletInfo.range = data.range;
+                bulletInfo.speed = data.speed;
             }
         }
     }

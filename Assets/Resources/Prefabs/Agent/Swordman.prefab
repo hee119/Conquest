@@ -93,7 +93,7 @@ SpriteRenderer:
   m_GlobalIlluminationMeshLod: 0
   m_SortingLayerID: -172119849
   m_SortingLayer: 4
-  m_SortingOrder: 0
+  m_SortingOrder: 1
   m_MaskInteraction: 0
   m_Sprite: {fileID: -7604060356387697401, guid: 5e2a0e947b8244995bfca997830049c0,
     type: 3}
@@ -393,9 +393,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::UnitInfo
   id: 1
   name: 
-  hp: 90
-  hpRegenRate: 1
-  speed: 4
+  hp: 120
+  hpRegenRate: 2
+  speed: 6
   damage: 5
   defense: 5
   criticalDamage: 1.5

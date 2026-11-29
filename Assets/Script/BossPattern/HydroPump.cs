@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 
 [DefaultExecutionOrder(200)]
@@ -11,6 +12,7 @@ public class HydroPump : MonoBehaviour
     private Transform mouth;
     private Collider2D damageCollider;
     private SpriteRenderer visual;
+    private readonly HashSet<PlayerCombat> hitPlayers = new HashSet<PlayerCombat>();
 
     private void Awake()
     {
@@ -21,6 +23,7 @@ public class HydroPump : MonoBehaviour
 
     private void OnEnable()
     {
+        hitPlayers.Clear();
         mouth = null;
         transform.localScale = new Vector3(beamLengthScale, 0, 1);
         if (damageCollider != null) damageCollider.enabled = false;
@@ -50,7 +53,11 @@ public class HydroPump : MonoBehaviour
 
     private void OnTriggerEnter2D(Collider2D other)
     {
-        if (!other.CompareTag("Player") || info == null) return;
-        other.GetComponentInParent<PlayerCombat>()?.TakeDamage(info.damage);
+        if (!isActiveAndEnabled || info == null)
+            return;
+
+        var player = other.GetComponentInParent<PlayerCombat>();
+        if (player != null && player.CanReceiveDamage && hitPlayers.Add(player))
+            player.TakeDamage(info.damage);
     }
 }

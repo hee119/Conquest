@@ -139,6 +139,8 @@ public class PoolManager : MonoBehaviour
     // POOL SETUP
     // =========================
 
+    public bool HasPool(int id) => _pools.ContainsKey(id);
+
     void SetPool(int i)
     {
         GameObject prefab = prefabs[i];
@@ -177,6 +179,11 @@ public class PoolManager : MonoBehaviour
         else
             return;
 
+        if (prefab.GetComponent<PooledObject>() == null)
+        {
+            Debug.LogError($"Pool ID {id} needs PooledObject on {prefab.name}.", prefab);
+            return;
+        }
         if (_pools.ContainsKey(id))
         {
             Debug.LogWarning("pool already contains id: " + id);
@@ -224,8 +231,6 @@ public class PoolManager : MonoBehaviour
         instance.SetActive(false);
         instance.transform.SetParent(home, false);
         PooledObject pooledObject = instance.GetComponent<PooledObject>();
-        
-        if(pooledObject == null) Debug.LogWarning("pooled object is null");
         
         pooledObject.SetManagedPool(pool, home);
         pooledObject.gameObject.SetActive(false);

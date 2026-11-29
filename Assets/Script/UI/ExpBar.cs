@@ -193,6 +193,7 @@ public class ExpBar : MonoBehaviour
         yield return new WaitUntil(() => LevelManager.Instance != null && UpgradeManager.Instance != null);
         LevelManager.Instance.expUpdate -= ExpUpdate;
         LevelManager.Instance.expUpdate += ExpUpdate;
+        LevelManager.Instance.levelUpdate += FillAtMaxLevel;
         UpgradeManager.Instance.upgradeSelect -= ExpInit;
         UpgradeManager.Instance.upgradeSelect += ExpInit;
         bindingRoutine = null;
@@ -206,6 +207,8 @@ public class ExpBar : MonoBehaviour
 
     public void ExpUpdate()
     {
+        if (FillAtMaxLevelIfNeeded()) return;
+
         if (!loadingMode &&
             LevelManager.Instance != null &&
             LevelManager.Instance.currentLevel == 0 &&
@@ -305,6 +308,8 @@ public class ExpBar : MonoBehaviour
 
     public void ExpInit()
     {
+        if (FillAtMaxLevelIfNeeded()) return;
+
         Debug.Log(
             $"[ExpBar] ExpInit 호출\n" +
             $"slider.value = {expSlider.value}\n" +
@@ -328,6 +333,26 @@ public class ExpBar : MonoBehaviour
         }
     }
 
+
+    private void FillAtMaxLevel() => FillAtMaxLevelIfNeeded();
+
+    private bool FillAtMaxLevelIfNeeded()
+    {
+        if (loadingMode || expSlider == null || LevelManager.Instance == null ||
+            !LevelManager.Instance.IsMaxLevel)
+            return false;
+
+        if (expUpdate != null) StopCoroutine(expUpdate);
+        if (expInit != null) StopCoroutine(expInit);
+        expUpdate = expInit = null;
+        targetValue = previousTargetValue = expSlider.maxValue;
+        velocity = 0f;
+        pendingLevelUp = false;
+        expSlider.value = expSlider.maxValue;
+        SetFillCapGlowVisible(false);
+        UpdateFillTextureLayout();
+        return true;
+    }
 
     // =========================================================
     // EXP 증가 애니메이션
@@ -557,6 +582,7 @@ public class ExpBar : MonoBehaviour
         {
             LevelManager.Instance.expUpdate -=
                 ExpUpdate;
+            LevelManager.Instance.levelUpdate -= FillAtMaxLevel;
         }
 
 

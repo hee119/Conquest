@@ -429,7 +429,7 @@ public class CodexPlaytestAgent : MonoBehaviour
         selectingUpgrade = false;
         if (Time.timeScale <= 0f)
         {
-            Time.timeScale = 1f;
+            SettingsPause.SetGameplayTimeScale(1f);
         }
     }
 
@@ -561,7 +561,7 @@ public class CodexPlaytestAgent : MonoBehaviour
 
         manager.upgrades.AddRange(manager.renewableUpgrades);
         manager.renewableUpgrades.Clear();
-        Time.timeScale = 1f;
+        SettingsPause.SetGameplayTimeScale(1f);
     }
 
     private bool HasCombineResultData(DataManager data, int resultId)

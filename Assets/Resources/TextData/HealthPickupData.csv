@@ -1,2 +1,2 @@
-Stage,HealthSpawnIntervalSeconds,HealAmount,MagnetSpawnIntervalSeconds
+Stage,HealthSpawnIntervalSeconds,HealPercent,MagnetSpawnIntervalSeconds
 1,60,30,90

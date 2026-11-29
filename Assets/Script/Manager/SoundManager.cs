@@ -445,6 +445,30 @@ public sealed class SoundManager : MonoBehaviour
         }
     }
 
+    public void StopAllSfx()
+    {
+        for (int i = oneShotVoices.Count - 1; i >= 0; i--)
+            ReleaseOneShot(i);
+
+        stoppedLoops.Clear();
+        stoppedLoops.AddRange(loopVolumes.Keys);
+        foreach (AudioSource source in stoppedLoops)
+        {
+            if (source == null)
+                continue;
+            source.Stop();
+            Destroy(source.gameObject);
+        }
+        stoppedLoops.Clear();
+        loopVolumes.Clear();
+        loopSoundIds.Clear();
+        loopStartedFrames.Clear();
+        enemyLoopLifetimes.Clear();
+        fadedLoops.Clear();
+        enemiesHitThisFrame.Clear();
+        enemyHitFrame = -1;
+    }
+
     public void StopBgm()
     {
         if (bgmSource != null) bgmSource.Stop();

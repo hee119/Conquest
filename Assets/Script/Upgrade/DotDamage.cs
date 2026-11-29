@@ -11,6 +11,22 @@ public class DotDamage : MonoBehaviour
     protected Coroutine dotDamage;
 
     protected EnemyCombat enemyCombat;
+    private PooledObject targetPool;
+    private uint targetVersion;
+
+    protected void BindTarget(EnemyCombat enemy)
+    {
+        enemyCombat = enemy;
+        targetPool = enemy.GetComponent<PooledObject>();
+        targetVersion = targetPool != null ? targetPool.SpawnVersion : 0;
+    }
+
+    protected bool IsSameTarget => enemyCombat != null &&
+        (targetPool == null || targetPool.SpawnVersion == targetVersion);
+
+    protected bool CanDamageTarget => IsSameTarget && enemyCombat.isActiveAndEnabled &&
+        !enemyCombat.isDead && !enemyCombat.IsDying;
+
 
     protected Collider2D col;
     protected PooledObject pooledObject;
@@ -71,7 +87,7 @@ public class DotDamage : MonoBehaviour
         if (enemy == null)
             return;
 
-        enemyCombat = enemy;
+        BindTarget(enemy);
 
         // =========================================
         // 이동 정지
@@ -130,116 +146,13 @@ public class DotDamage : MonoBehaviour
     /// </summary>
     protected IEnumerator PoisonDamage()
     {
-        if (enemyCombat == null)
+        var values = upgradeInfo.Values;
+        for (int tick = 0; tick < values.DotCount && CanDamageTarget; tick++)
         {
-            pooledObject.DestroyObj();
-            yield break;
-        }
-
-        int level =
-            DataManager.Instance
-                .upgradeDatasDic[id]
-                .UpgradeLevel;
-
-        int dotCount =
-            DataManager.Instance
-                .upgradeDatasDic[id]
-                .dotCount[level];
-
-        float dotDamageValue =
-            DataManager.Instance
-                .upgradeDatasDic[id]
-                .dotDamage[level];
-
-        int playedCount = 0;
-
-        // =========================================
-        // DOT 반복
-        // =========================================
-
-        while (playedCount < dotCount)
-        {
-            // 타겟 자체가 사라짐
-            if (enemyCombat == null)
-                break;
-
-            // =========================================
-            // 적이 죽어있음
-            //
-            // 지금까지 Dot을 하나도 안 했다면
-            // Dot 1회 재생
-            //
-            // 이미 하나라도 했다면
-            // 추가 Dot 없이 종료
-            // =========================================
-
-            if (enemyCombat.isDead)
-            {
-                if (playedCount == 0)
-                {
-                    /// <summary>PlayDotAnimation 동작을 처리한다.</summary>
-                    yield return PlayDotAnimation();
-                }
-
-                break;
-            }
-
-            // =========================================
-            // Dot 애니메이션
-            // =========================================
-
-            /// <summary>PlayDotAnimation 동작을 처리한다.</summary>
             yield return PlayDotAnimation();
-
-            playedCount++;
-
-            // =========================================
-            // 애니메이션 도중 적이 죽었음
-            //
-            // 현재 애니메이션은 이미 끝났으므로
-            // 추가 데미지 없이 종료
-            // =========================================
-
-            if (enemyCombat == null)
+            if (!CanDamageTarget)
                 break;
-
-            if (enemyCombat.isDead)
-                break;
-
-            // =========================================
-            // DOT 데미지
-            // =========================================
-
-            DealDamage(dotDamageValue);
-
-            // =========================================
-            // 이번 데미지로 적 사망
-            // =========================================
-
-            if (enemyCombat == null)
-                break;
-
-            if (enemyCombat.isDead)
-                break;
-
-            // =========================================
-            // 다음 DOT 데이터 갱신
-            // =========================================
-
-            level =
-                DataManager.Instance
-                    .upgradeDatasDic[id]
-                    .UpgradeLevel;
-
-            dotCount =
-                DataManager.Instance
-                    .upgradeDatasDic[id]
-                    .dotCount[level];
-
-            dotDamageValue =
-                DataManager.Instance
-                    .upgradeDatasDic[id]
-                    .dotDamage[level];
+            DealDamage(values.DotDamage);
         }
 
         pooledObject.DestroyObj();
@@ -262,43 +175,35 @@ public class DotDamage : MonoBehaviour
     /// </summary>
     protected IEnumerator PlayDotAnimation()
     {
-        if (animator == null)
+        if (animator == null || !animator.isActiveAndEnabled)
             yield break;
 
         animator.SetBool("Idle", false);
-
         animator.ResetTrigger("Dot");
         animator.SetTrigger("Dot");
 
-        // Animator 상태 변경 대기
-        yield return null;
-
-        // Dot 상태 진입 대기
-        /// <summary>WaitUntil 동작을 처리한다.</summary>
-        yield return new WaitUntil(() =>
+        bool entered = false;
+        float elapsed = 0f;
+        do
         {
-            if (animator == null)
-                return true;
+            yield return null;
+            if (animator == null || !animator.isActiveAndEnabled || !IsSameTarget)
+                yield break;
 
-            AnimatorStateInfo state =
-                animator.GetCurrentAnimatorStateInfo(0);
-
-            return state.IsName("Dot");
-        });
-
-        // Dot 애니메이션 종료 대기
-        /// <summary>WaitUntil 동작을 처리한다.</summary>
-        yield return new WaitUntil(() =>
-        {
-            if (animator == null)
-                return true;
-
-            AnimatorStateInfo state =
-                animator.GetCurrentAnimatorStateInfo(0);
-
-            return state.IsName("Dot") &&
-                   state.normalizedTime >= 1f;
-        });
+            var state = animator.GetCurrentAnimatorStateInfo(0);
+            if (state.IsName("Dot"))
+            {
+                entered = true;
+                if (state.normalizedTime >= 1f)
+                    yield break;
+            }
+            else if (entered)
+            {
+                yield break;
+            }
+            elapsed += Time.deltaTime;
+        }
+        while (elapsed < 5f);
     }
 
     /// <summary>
@@ -306,10 +211,7 @@ public class DotDamage : MonoBehaviour
     /// </summary>
     protected void DealDamage(float damage)
     {
-        if (enemyCombat == null)
-            return;
-
-        if (enemyCombat.isDead)
+        if (!CanDamageTarget)
             return;
 
         Collider2D targetCollider =
@@ -376,16 +278,4 @@ public class DotDamage : MonoBehaviour
             col.enabled = true;
     }
 
-    /// <summary>Damage 관련 값을 조회한다.</summary>
-    protected float GetDamage()
-    {
-        int level =
-            DataManager.Instance
-                .upgradeDatasDic[id]
-                .UpgradeLevel;
-
-        return DataManager.Instance
-            .upgradeDatasDic[id]
-            .damage[level];
-    }
 }

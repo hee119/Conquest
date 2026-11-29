@@ -88,7 +88,7 @@ public class Orbit : MonoBehaviour
     // =====================================
 
     /// <summary>RotateOrbits 동작을 처리한다.</summary>
-    public IEnumerator RotateOrbits(int id)
+    public IEnumerator RotateOrbits(float orbitTime)
     {
         RemoveStaleOrbits();
         if (orbitList.Count == 0)
@@ -97,6 +97,9 @@ public class Orbit : MonoBehaviour
         // =====================================
         // 다시 나가기 시작 → 콜라이더 활성화
         // =====================================
+
+        foreach (GameObject item in orbitList)
+            if (item != null) item.GetComponent<UpgradeInfo>()?.RefreshActivation();
 
         foreach (Collider2D col in orbitColList)
         {
@@ -182,28 +185,11 @@ public class Orbit : MonoBehaviour
 
         float orbitT = 0f;
 
-        float orbitTime =
-            DataManager.Instance.upgradeDatasDic[id]
-            .orbitTime[
-                DataManager.Instance.upgradeDatasDic[id]
-                .UpgradeLevel
-            ];
-
         while (orbitT < orbitTime)
         {
             orbitT += Time.deltaTime;
 
             RemoveStaleOrbits();
-
-            // A level can increase while the current orbit is already running.
-            // Add its newly unlocked projectiles without interrupting the cycle.
-            var data = DataManager.Instance.upgradeDatasDic[id];
-            int level = Mathf.Clamp(data.UpgradeLevel, 0, data.count.Length - 1);
-            while (orbitList.Count < data.count[level])
-            {
-                if (!AddOrbit(id)) break;
-                SetAlpha(orbitList[orbitList.Count - 1], 1f);
-            }
 
             if (orbitList.Count > 0)
             {

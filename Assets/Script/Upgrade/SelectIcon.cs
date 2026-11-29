@@ -12,6 +12,7 @@ public class SelectIcon : MonoBehaviour, IPointerClickHandler
     public void OnPointerClick(PointerEventData eventData)
     {
         if (eventData.button != PointerEventData.InputButton.Left || upgradeImageSet == null ||
+            upgradeImageSet.IsAlreadySelected(id) ||
             !UpgradeFusionRules.IsMaxed(UpgradeManager.Instance, id))
             return;
         if (upgradeImageSet.SetUpgrade(id))

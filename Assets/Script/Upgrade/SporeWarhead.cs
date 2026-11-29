@@ -9,16 +9,7 @@ public class SporeWarhead : Mold
     {
         StopAllCoroutines();
         transform.rotation = Quaternion.identity;
-        animator.enabled = true;
-        animator.SetTrigger("Boom");
-    }
-
-    public override void Boom()
-    {
-        PooledObject pooledObject = GetComponent<PooledObject>();
-        base.Boom();
-        if (pooledObject != null)
-            pooledObject.DestroyObj();
+        BeginExplosion();
     }
 
     /// <summary>TargetMoldCor 동작을 처리한다.</summary>
@@ -49,7 +40,6 @@ public class SporeWarhead : Mold
         }
 
         Debug.Log("Boom!");
-        animator.enabled = true;
-        animator.SetTrigger("Boom");
+        BeginExplosion();
     }
 }

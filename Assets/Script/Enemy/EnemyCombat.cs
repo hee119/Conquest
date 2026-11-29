@@ -61,6 +61,7 @@ public class EnemyCombat : MonoBehaviour, ICombat
 
     protected bool isInvincible = false;
     protected bool isDying = false;
+    public bool IsDying => isDying;
 
     [SerializeField]
     protected ParticleSystem hitParticle;
@@ -161,34 +162,29 @@ public class EnemyCombat : MonoBehaviour, ICombat
 
             HitFlash();
 
-            if (GameManager.Instance != null && GameManager.Instance.burnChance > 0 && !isBurn)
+            var game = GameManager.Instance;
+            var pool = PoolManager.Instance;
+            if (game != null && pool != null)
             {
-                int ran = Random.Range(0, 100);
-
-                if (ran <= GameManager.Instance.burnChance)
+                if (game.burnChance > 0 && !isBurn && Random.Range(0, 100) < game.burnChance)
                 {
-                    GameObject obj = PoolManager.Instance.Spawn(
-                        GameManager.Instance.burnPrefabId,
-                        transform.position
-                    );
-
-                    obj.GetComponent<Burn>().TargetBurn(gameObject);
+                    var effect = pool.Spawn(game.burnPrefabId, transform.position);
+                    if (effect != null && effect.TryGetComponent<Burn>(out var burn))
+                        burn.TargetBurn(gameObject);
+                    else if (effect != null)
+                        effect.GetComponent<PooledObject>()?.DestroyObj();
                 }
-            }
 
-            if (GameManager.Instance != null && GameManager.Instance.moldChance > 0)
-            {
-                int ran = Random.Range(0, 100);
-
-                if (ran <= GameManager.Instance.moldChance)
+                if (game.moldChance > 0 && Random.Range(0, 100) < game.moldChance)
                 {
-                    GameObject obj = PoolManager.Instance.Spawn(
-                        GameManager.Instance.moldPrefabId,
-                        hitPoint
-                    );
-
-                    obj.GetComponent<Mold>().TargetMushroom(gameObject);
-                    obj.transform.SetParent(transform);
+                    var effect = pool.Spawn(game.moldPrefabId, hitPoint);
+                    if (effect != null && effect.TryGetComponent<Mold>(out var mold))
+                    {
+                        effect.transform.SetParent(transform);
+                        mold.TargetMushroom(gameObject);
+                    }
+                    else if (effect != null)
+                        effect.GetComponent<PooledObject>()?.DestroyObj();
                 }
             }
 
@@ -222,6 +218,7 @@ public class EnemyCombat : MonoBehaviour, ICombat
         isDead = false;
         isDying = false;
         isInvincible = false;
+        isBurn = false;
 
         ResetHealth(enemyInfo != null ? enemyInfo.hp : maxHp);
         if (bodyCollider != null)
@@ -319,11 +316,7 @@ public class EnemyCombat : MonoBehaviour, ICombat
             {
                 child.SetParent(null, true);
 
-                if (mus.gameObject.activeInHierarchy)
-                {
-                    mus.animator.enabled = true;
-                    mus.animator.SetTrigger("Boom");
-                }
+                mus.BeginExplosion();
             }
         }
 
@@ -384,11 +377,19 @@ public class EnemyCombat : MonoBehaviour, ICombat
             var skill = other.GetComponentInParent<SkillInfo>();
             if (skill == null) return;
             var projectile = skill.GetComponent<MageProjectile>();
-            if (projectile != null && !projectile.TryRegisterEnemyHit(this)) return;
+            if (projectile != null)
+            {
+                if (!projectile.TryRegisterEnemyHit(this)) return;
+            }
+            else if (skill.TryGetComponent<BasicAttackInstanceState>(out var basicAttack) &&
+                     !basicAttack.TryRegisterEnemyHit(this))
+            {
+                return;
+            }
             if (!isInvincible && !isDead && !isDying)
                 TakeDamage(skill.skillId, skill.skillDamage, point);
             if (projectile != null) projectile.HandleEnemyContact(this);
-            else skill.GetComponent<BasicAttackChainRelay>()?.HandleEnemyContact(bodyCollider);
+            else skill.GetComponent<BasicAttackChainRelay>()?.HandleEnemyContact(this);
             return;
         }
         var poison = other.GetComponentInParent<Poison>();
@@ -405,10 +406,8 @@ public class EnemyCombat : MonoBehaviour, ICombat
             source.GetComponent<Lightning>() != null) return;
         var fireStorm = source.GetComponent<FireStorm>();
         if (fireStorm != null && fireStorm.removeFromTarget == gameObject) return;
-        if (!isInvincible && !isDead && !isDying && DataManager.Instance != null &&
-            DataManager.Instance.upgradeDatasDic.TryGetValue(source.id, out var data) &&
-            data.damage != null && data.damage.Length > 0)
-            TakeDamage(source.id, data.damage[Mathf.Clamp(data.UpgradeLevel, 0, data.damage.Length - 1)], point);
+        if (!isInvincible && !isDead && !isDying && source.Values.HasDamage)
+            TakeDamage(source.id, source.Values.Damage, point);
         source.GetComponent<Chain>()?.HandleEnemyContact(bodyCollider);
         // Consumption still occurs on invincible enemies; persistent orbiting effects remain.
         source.GetComponent<HomingProjectile>()?.HandleEnemyContact(bodyCollider);

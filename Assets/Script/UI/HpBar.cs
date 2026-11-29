@@ -11,9 +11,12 @@ public class HpBar : MonoBehaviour
     public Coroutine hpUpdateCor;
 
     [Header("HP Ghost Bar")]
+    [SerializeField] private Material ghostMaterial;
     [SerializeField] private Color ghostColor = new Color(1f, 1f, 1f, 0.85f);
     [SerializeField] private float ghostDelay = 0.25f;
     [SerializeField] private float ghostSmoothTime = 0.35f;
+
+    [SerializeField, Min(0.01f)] private float healFillDuration = 0.18f;
 
     private float targetHp;
     private Slider ghostSlider;
@@ -71,6 +74,7 @@ public class HpBar : MonoBehaviour
     {
         Unsubscribe();
         StopGhostUpdate();
+        StopHealFill();
     }
 
     public void BindCombat(MonoBehaviour source)
@@ -78,6 +82,7 @@ public class HpBar : MonoBehaviour
         Initialize();
         Unsubscribe();
         StopGhostUpdate();
+        StopHealFill();
         combat = source;
         Combat = source != null ? source as ICombat : null;
         if (Combat != null && isActiveAndEnabled)
@@ -117,20 +122,29 @@ public class HpBar : MonoBehaviour
         UpdateHpColor();
         if (Combat.maxHp <= 0f) return;
 
-        targetHp = Mathf.Clamp01(Combat.hp / Combat.maxHp);
-        float previousHp = hpSlider.value;
-        bool tookDamage = targetHp < previousHp;
-
-        hpSlider.value = targetHp;
-
-        if (ghostSlider == null)
+        float nextHp = Mathf.Clamp01(Combat.hp / Combat.maxHp);
+        if (Mathf.Approximately(nextHp, targetHp))
             return;
 
-        if (ghostUpdateCor != null)
+        bool tookDamage = nextHp < targetHp;
+        float previousHp = hpSlider.value;
+        targetHp = nextHp;
+        StopHealFill();
+        StopGhostUpdate();
+        ghostVelocity = 0f;
+
+        if (!tookDamage && targetHp > previousHp)
         {
-            StopCoroutine(ghostUpdateCor);
-            ghostUpdateCor = null;
+            if (isActiveAndEnabled)
+                hpUpdateCor = StartCoroutine(AnimateHealFill(previousHp));
+            else
+                SetHealedFill(targetHp);
+            return;
         }
+
+        hpSlider.value = targetHp;
+        if (ghostSlider == null)
+            return;
 
         if (tookDamage)
         {
@@ -150,6 +164,35 @@ public class HpBar : MonoBehaviour
         );
     }
 
+    private void StopHealFill()
+    {
+        if (hpUpdateCor != null)
+            StopCoroutine(hpUpdateCor);
+        hpUpdateCor = null;
+    }
+
+    private IEnumerator AnimateHealFill(float start)
+    {
+        SetHealedFill(start);
+        float elapsed = 0f;
+        while (elapsed < healFillDuration)
+        {
+            yield return null;
+            elapsed += Time.deltaTime;
+            float progress = Mathf.Clamp01(elapsed / healFillDuration);
+            float remaining = 1f - progress;
+            SetHealedFill(Mathf.Lerp(start, targetHp, 1f - remaining * remaining));
+        }
+        hpUpdateCor = null;
+    }
+
+    private void SetHealedFill(float value)
+    {
+        hpSlider.value = value;
+        if (ghostSlider != null)
+            ghostSlider.value = value;
+    }
+
     private void CreateGhostSlider()
     {
         if (hpSlider.fillRect == null || hpSlider.fillRect.parent == null)
@@ -161,6 +204,9 @@ public class HpBar : MonoBehaviour
         if (existingGhost != null && existingGhost.TryGetComponent(out Slider existingSlider))
         {
             ghostSlider = existingSlider;
+            if (ghostMaterial != null && ghostSlider.fillRect != null &&
+                ghostSlider.fillRect.TryGetComponent(out Image existingImage))
+                existingImage.material = ghostMaterial;
             return;
         }
 
@@ -180,6 +226,8 @@ public class HpBar : MonoBehaviour
         }
 
         ghostSlider.fillRect = ghostFillRect;
+        if (ghostMaterial != null && ghostFillRect.TryGetComponent(out Image ghostImage))
+            ghostImage.material = ghostMaterial;
         ghostSlider.value = hpSlider.value;
 
         foreach (Graphic graphic in ghostFillArea.GetComponentsInChildren<Graphic>())

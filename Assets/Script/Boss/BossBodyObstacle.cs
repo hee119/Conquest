@@ -20,6 +20,9 @@ public sealed class BossBodyObstacle : MonoBehaviour
     private ContactFilter2D filter;
     private bool summoning;
     private bool waitingForClearance;
+    private Vector3 previousPosition;
+    private ContactFilter2D treeFilter;
+    private readonly RaycastHit2D[] treeHits = new RaycastHit2D[1];
 
     private void Awake()
     {
@@ -29,6 +32,8 @@ public sealed class BossBodyObstacle : MonoBehaviour
         agent = GetComponent<NavMeshAgent>();
         filter = new ContactFilter2D { useTriggers = false };
         filter.SetLayerMask(LayerMask.GetMask("Enemy"));
+        treeFilter = new ContactFilter2D { useTriggers = false };
+        treeFilter.SetLayerMask(LayerMask.GetMask("Obstacle"));
 
         // Keep the original Enemy collider available to attack queries.
         var blocker = new GameObject("Boss Player Collision");
@@ -63,6 +68,7 @@ public sealed class BossBodyObstacle : MonoBehaviour
 
     private void OnEnable()
     {
+        previousPosition = transform.position;
         summoning = false;
         waitingForClearance = true;
         if (navigationObstacle != null) navigationObstacle.enabled = false;
@@ -101,14 +107,17 @@ public sealed class BossBodyObstacle : MonoBehaviour
             bossRigidbody != null && bossRigidbody.bodyType == RigidbodyType2D.Kinematic &&
             agent != null && agent.enabled && agent.updatePosition)
         {
-            Vector3 bounded = ClampToMap(transform.position);
-            if ((bounded - transform.position).sqrMagnitude > 0.000001f)
+            Vector3 position = transform.position;
+            Vector3 bounded = ClampToMap(position);
+            Vector3 next = Vector3.MoveTowards(position, bounded, BoundaryReturnSpeed * Time.deltaTime);
+            next = ClampToTrees(previousPosition, next);
+            if ((next - position).sqrMagnitude > 0.000001f)
             {
-                Vector3 next = Vector3.MoveTowards(transform.position, bounded, BoundaryReturnSpeed * Time.deltaTime);
                 if (!agent.Warp(next))
                     bossRigidbody.position = next;
             }
         }
+        previousPosition = transform.position;
 
         bool solid = body.enabled && (combat == null || !combat.isDead);
         playerBody.enabled = solid;
@@ -157,6 +166,24 @@ public sealed class BossBodyObstacle : MonoBehaviour
             waitingForClearance = false;
             navigationObstacle.enabled = true;
         }
+    }
+
+    public Vector3 ClampToTrees(Vector3 from, Vector3 destination)
+    {
+        Vector2 movement = destination - from;
+        float distance = movement.magnitude;
+        if (distance <= 0.0001f)
+            return destination;
+
+        Vector2 direction = movement / distance;
+        Vector3 scale = transform.lossyScale;
+        Vector2 size = new Vector2(body.size.x * Mathf.Abs(scale.x), body.size.y * Mathf.Abs(scale.y));
+        Vector2 center = from + transform.TransformVector(body.offset);
+        if (Physics2D.BoxCast(center, size, transform.eulerAngles.z, direction, treeFilter, treeHits, distance) == 0)
+            return destination;
+
+        Vector2 bounded = (Vector2)from + direction * Mathf.Max(0f, treeHits[0].distance - 0.02f);
+        return new Vector3(bounded.x, bounded.y, destination.z);
     }
 
     // Constrain the whole body, including its offset, to the painted map bounds.

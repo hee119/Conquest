@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Collections;
 using UnityEngine;
 using UnityEngine.AI;
@@ -12,6 +13,32 @@ public class EnemyMove : MonoBehaviour
 
     public bool isSlowDown;
     public int slowCount;
+    private readonly Dictionary<Flooring, float> slows = new();
+    private float speedBeforeSlow;
+
+    public void ApplySlow(Flooring source, float multiplier)
+    {
+        if (slows.Count == 0) speedBeforeSlow = moveSpeed;
+        slows[source] = Mathf.Clamp01(multiplier);
+        UpdateSlows();
+    }
+
+    public void RemoveSlow(Flooring source)
+    {
+        if (slows.Remove(source)) UpdateSlows();
+    }
+
+    private void UpdateSlows()
+    {
+        float multiplier = 1f;
+        foreach (var slow in slows.Values)
+            multiplier = Mathf.Min(multiplier, slow);
+        moveSpeed = speedBeforeSlow * multiplier;
+        slowCount = slows.Count;
+        isSlowDown = slowCount > 0;
+        MoveSpeedRenewal();
+    }
+
 
     [SerializeField] protected float pathUpdateInterval = 0.35f;
     [SerializeField, Min(0f)] protected float targetMoveThreshold = 0.1f;
@@ -125,6 +152,11 @@ public class EnemyMove : MonoBehaviour
 
     protected virtual void OnDisable()
     {
+        if (slows.Count > 0)
+        {
+            slows.Clear();
+            UpdateSlows();
+        }
         EndBossPush();
         if (knockbackCoroutine != null)
         {
